@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Gerar chaves VAPID — Rastreador</title>
+<style>body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0a0d15;color:#e8ecf6;max-width:720px;margin:0 auto;padding:24px 16px}
+h1{font-size:22px}code,textarea{font-family:ui-monospace,Menlo,monospace}textarea{width:100%;background:#121827;color:#e8ecf6;border:1px solid #2a3554;border-radius:10px;padding:10px;font-size:13px;word-break:break-all}
+button{background:linear-gradient(135deg,#7c83ff,#5b9bff);border:0;color:#fff;font-weight:700;padding:12px 18px;border-radius:12px;font-size:15px}
+.box{background:#121827;border:1px solid #1f2840;border-radius:14px;padding:14px 16px;margin:14px 0}.warn{border-color:#ff5d73;color:#ffb3be}.ok{color:#2ee6a0}small{color:#8b96b3}</style></head>
+<body>
+<h1>🔑 Gerar chaves VAPID</h1>
+<p>As chaves VAPID identificam o <b>seu</b> painel perante a Apple/Google para enviar notificações. O par é gerado <b>aqui, no seu navegador</b>; nada é enviado para a internet nem salvo.</p>
+<p><button id="go">Gerar chaves e senha</button></p>
+<div id="out" hidden>
+  <div class="box"><b>1) Chave pública</b> <small>(pode ser vista por todos)</small><br>Cole nas Propriedades do script do Apps Script como <code>VAPID_PUBLIC_KEY</code> <u>e</u> no Cloudflare Worker como <code>VAPID_PUBLIC_KEY</code>.
+    <textarea id="pub" rows="3" readonly></textarea><button id="cpub" style="margin-top:8px">Copiar pública</button></div>
+  <div class="box warn"><b>2) Chave privada</b> — SEGREDO<br>Cole <b>somente</b> no Cloudflare Worker, como variável <b>Secret</b> chamada <code>VAPID_PRIVATE_KEY</code>. Não coloque na planilha, no GitHub, em print nem em mensagem.
+    <textarea id="priv" rows="2" readonly></textarea><button id="cpriv" style="margin-top:8px">Copiar privada</button></div>
+  <div class="box"><b>3) Senha entre a planilha e o Worker (RELAY_SECRET)</b><br>Uma senha longa aleatória. Cole igual nos dois lados: no Cloudflare Worker como <b>Secret</b> <code>RELAY_SECRET</code> e no Apps Script como <code>PUSH_RELAY_SECRET</code>.
+    <textarea id="sec" rows="2" readonly></textarea><button id="csec" style="margin-top:8px">Copiar senha</button></div>
+  <p class="ok" id="msg"></p>
+  <p><small>Se trocar de chaves depois, cada aparelho precisa tocar de novo em “Ativar notificações”.</small></p>
+</div>
+<script>
+const b64u = u => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+document.getElementById('go').onclick = async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)); const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  document.getElementById('pub').value = b64u(pub); document.getElementById('priv').value = jwk.d; document.getElementById('sec').value = b64u(crypto.getRandomValues(new Uint8Array(32))); document.getElementById('out').hidden = false;
+};
+const copiar = (id, t) => document.getElementById(id).onclick = async () => { const v = document.getElementById(t).value; try { await navigator.clipboard.writeText(v); document.getElementById('msg').textContent = 'Copiado!'; } catch (e) { document.getElementById(t).select(); document.getElementById('msg').textContent = 'Selecionei o texto: copie manualmente.'; } };
+copiar('cpub', 'pub'); copiar('cpriv', 'priv'); copiar('csec', 'sec');
+</script></body></html>

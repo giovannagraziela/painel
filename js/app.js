@@ -1,0 +1,330 @@
+/* Painel Rastreador — site estático. Modo demo (data/demo.json) ou ao vivo (Apps Script doGet). */
+(function () {
+  'use strict';
+  const C = window.Calc, CFG = window.DASHBOARD_CONFIG || {};
+  const $ = s => document.querySelector(s);
+  const LS = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
+  const K_END = 'rhm_endpoint', K_KEY = 'rhm_key', K_UI = 'rhm_ui';
+
+  // ---------- formatação ----------
+  const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  const n0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+  const n2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = v => v == null ? '—' : brl.format(v).replace(/\u00a0/g, ' ');
+  const moneyC = v => { // compacto p/ eixos
+    const a = Math.abs(v); return a >= 1000 ? 'R$ ' + n2.format(v / 1000).replace(',00', '') + ' mil' : 'R$ ' + n0.format(v);
+  };
+  const num = v => v == null ? '—' : n0.format(v);
+  const ratio = v => v == null ? '—' : n2.format(v) + 'x';
+  const pct = v => v == null ? '—' : n2.format(v) + '%';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
+  const dmy = s => s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4);
+  const DOW = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : 'zero';
+
+  // ---------- estado ----------
+  const ui = Object.assign({ preset: '7d', ini: '', fim: '', camp: '', adset: '' }, (() => { try { return JSON.parse(LS.get(K_UI)); } catch (e) { return {}; } })());
+  const S = { data: null, mode: 'demo', error: '', sort: {}, charts: [], route: 'visao', vendasFiltro: 'todas', vendasLimit: 40 };
+  const saveUi = () => LS.set(K_UI, JSON.stringify(ui));
+
+  const ICON = {
+    visao: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    campanhas: '<svg viewBox="0 0 24 24"><path d="M3 11v3a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/></svg>',
+    conjuntos: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M2.5 20c.5-3.5 3-5.5 6.5-5.5s6 2 6.5 5.5M16 14.5c3 0 5 1.6 5.5 4.5"/></svg>',
+    anuncios: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 15l5-4.5 4 3.5 3-2.5 6 5"/><circle cx="9" cy="9" r="1.2"/></svg>',
+    vendas: '<svg viewBox="0 0 24 24"><path d="M3 4h2l2.2 11h10.6L20 7H6.2"/><circle cx="9" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/></svg>',
+    horarios: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
+    ajustes: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/></svg>',
+    ia: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.9L19 10l-5.1 2.1L12 17l-1.9-4.9L5 10l5.1-2.1z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>'
+  };
+  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // 4º item = só no menu lateral (no celular abre pela engrenagem)
+
+  // ---------- dados ----------
+  function endpoint() { return LS.get(K_END) || CFG.endpoint || ''; }
+  function isLive() { return !!(endpoint() && LS.get(K_KEY)); }
+  async function loadDemo() { const r = await fetch('data/demo.json', { cache: 'no-store' }); if (!r.ok) throw new Error('Não achei data/demo.json'); return r.json(); }
+  async function loadLive(ep, key) {
+    const u = ep + (ep.includes('?') ? '&' : '?') + 'action=dashboard&days=90&key=' + encodeURIComponent(key);
+    let r; try { r = await fetch(u, { cache: 'no-store', redirect: 'follow' }); } catch (e) { throw new Error('rede'); }
+    let j; try { j = await r.json(); } catch (e) { throw new Error('resposta'); }
+    if (!j.ok) throw new Error(j.erro === 'chave' ? 'chave' : 'resposta');
+    return j;
+  }
+  function erroTexto(m) {
+    return m === 'chave' ? 'Chave incorreta (confira a DASHBOARD_KEY nas Propriedades do script).'
+      : m === 'rede' ? 'Não consegui falar com o App da Web. Confira a URL e se a implantação está como “Qualquer pessoa”.'
+      : m === 'resposta' ? 'O endereço respondeu algo inesperado. Confira se é a URL que termina em /exec e se você implantou a versão nova do script.' : m;
+  }
+  async function carregar(silencioso) {
+    const b = $('#btnRefresh'); b.classList.add('spin');
+    try {
+      if (isLive()) { S.data = await loadLive(endpoint(), LS.get(K_KEY)); S.mode = 'live'; S.error = ''; }
+      else { S.data = await loadDemo(); S.mode = 'demo'; S.error = ''; }
+    } catch (e) {
+      S.error = erroTexto(e.message);
+      if (!S.data) { try { S.data = await loadDemo(); S.mode = 'demo'; } catch (e2) {} }
+    }
+    b.classList.remove('spin');
+    if (S.data && ui.camp && ui.camp !== 'none' && !C.campaigns(S.data).some(c => c.id === ui.camp)) { ui.camp = ''; ui.adset = ''; }
+    chrome(); render(silencioso);
+    document.dispatchEvent(new Event('rhm:data'));
+  }
+
+  // ---------- filtros ----------
+  function hoje() { return S.data ? S.data.hoje : new Date().toISOString().slice(0, 10); }
+  function rng() { return C.range(ui.preset, hoje(), { ini: ui.ini, fim: ui.fim }); }
+  function flt(r, extra) { return C.filter(S.data, Object.assign({ ini: r.ini, fim: r.fim, camp: ui.camp, adset: ui.adset }, extra || {})); }
+
+  function chrome() {
+    const demo = S.mode === 'demo';
+    const badge = demo ? '<i></i>DADOS DE EXEMPLO' : '<i></i>AO VIVO';
+    ['#modeBadge', '#modeBadgeSide'].forEach(s => { const e = $(s); e.className = 'mode ' + (demo ? 'demo' : 'live'); e.innerHTML = badge; });
+    $('#demoBanner').hidden = !demo;
+    $('#demoBanner').textContent = '⚠ DADOS DE EXEMPLO — não são vendas reais. É só para você ver como o painel vai ficar quando conectar à sua planilha.';
+    $('#foot').textContent = S.data ? (demo ? 'Demonstração · ' : '') + (S.data.__offline ? '📴 Sem internet — mostrando os últimos dados salvos · ' : '') + 'Atualizado em ' + S.data.gerado_em.replace(/^(\d{4})-(\d\d)-(\d\d) /, '$3/$2/$1 às ') + ' (' + (S.data.tz || 'America/Sao_Paulo') + ')' : '';
+    document.querySelectorAll('#presetSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === ui.preset));
+    $('#customBox').hidden = ui.preset !== 'custom';
+    const r = rng(); $('#dIni').value = ui.ini || r.ini; $('#dFim').value = ui.fim || r.fim;
+    $('#rangeLabel').textContent = r.ini === r.fim ? dmy(r.ini) : dmy(r.ini) + ' → ' + dmy(r.fim);
+    const sel = $('#campSel'); const cs = S.data ? C.campaigns(S.data) : [];
+    sel.innerHTML = '<option value="">Todas as campanhas</option>' + cs.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('') + '<option value="none">(sem origem)</option>';
+    sel.value = ui.camp;
+    // chips (drill-down)
+    const chips = []; const nm = id => (cs.find(c => c.id === id) || {}).nome || id;
+    if (ui.camp) chips.push(['camp', 'Campanha: ' + (ui.camp === 'none' ? 'sem origem' : nm(ui.camp))]);
+    if (ui.adset && S.data) { const g = S.data.gasto.concat(S.data.vendas).find(x => x.adset_id === ui.adset); chips.push(['adset', 'Conjunto: ' + (g ? g.conjunto : ui.adset)]); }
+    $('#chips').innerHTML = chips.map(c => `<span class="chip">${esc(c[1])}<button data-x="${c[0]}" title="Remover filtro">✕</button></span>`).join('');
+    $('#nav').innerHTML = ROUTES.map(r => `<a href="#/${r[0]}" class="${S.route === r[0] ? 'on' : ''}">${ICON[r[0]]}<span>${r[1]}</span></a>`).join('');
+    $('#tabbar').innerHTML = ROUTES.filter(r => !r[3]).map(r => `<a href="#/${r[0]}" class="${S.route === r[0] ? 'on' : ''}">${ICON[r[0]]}<span>${r[2]}</span></a>`).join('');
+    $('#pageTitle').textContent = (ROUTES.find(r => r[0] === S.route) || ROUTES[0])[1];
+    $('#filters').hidden = $('#chips').hidden = S.route === 'ia' || S.route === 'ajustes';        // filtros de período não se aplicam à análise
+  }
+
+  // ---------- componentes ----------
+  function delta(cur, prev, opt) {
+    opt = opt || {};
+    if (prev == null || cur == null || prev === 0) return '<span class="muted">sem período anterior</span>';
+    const d = (cur - prev) / Math.abs(prev) * 100; const up = d > 0.05, down = d < -0.05;
+    const good = opt.inv ? down : up, bad = opt.inv ? up : down;
+    const c = opt.neutral || (!up && !down) ? 'flat' : good ? 'up' : bad ? 'down' : 'flat';
+    return `<span class="pill ${c}">${up ? '▲' : down ? '▼' : '•'} ${n2.format(Math.abs(d))}%</span><span>vs período anterior</span>`;
+  }
+  function kpi(label, color, val, d, extra) { return `<div class="card kpi ${extra || ''}"><div class="lbl"><i style="background:${color}"></i>${label}</div><div class="val">${val}</div><div class="delta">${d}</div></div>`; }
+  function setCharts() { S.charts.forEach(c => c.destroy()); S.charts = []; }
+  function chart(id, cfg) {
+    const el = document.getElementById(id); if (!el) return;
+    S.charts.push(new Chart(el, cfg));
+  }
+  function chartDefaults() {
+    Chart.defaults.color = '#8b96b3'; Chart.defaults.font.family = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif'; Chart.defaults.font.size = 12;
+    Chart.defaults.borderColor = '#1f2840'; Chart.defaults.animation = { duration: 450 }; Chart.defaults.transitions.resize = { animation: { duration: 0 } };
+  }
+  const tip = { backgroundColor: '#0b1020', borderColor: '#2a3554', borderWidth: 1, padding: 10, titleColor: '#e8ecf6', bodyColor: '#c9d1e8', cornerRadius: 10, boxPadding: 4 };
+
+  function sortRows(key, rows, def, defDir) {
+    const st = S.sort[key] || { col: def, dir: defDir || -1 };
+    const f = typeof st.col === 'function' ? st.col : r => r[st.col];
+    const sorted = rows.slice().sort((a, b) => {
+      if (a.__last !== b.__last) return a.__last ? 1 : -1;
+      const x = f(a), y = f(b);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * st.dir;
+    });
+    return { rows: sorted, st };
+  }
+  function thead(key, cols, st) {
+    return '<tr>' + cols.map(c => `<th data-sk="${key}" data-c="${c.k}" class="${st.col === c.k ? 'sorted' : ''} ${c.cls || ''}">${c.t}<span class="ar">${st.col === c.k ? (st.dir < 0 ? '▼' : '▲') : ''}</span></th>`).join('') + '</tr>';
+  }
+
+  // ---------- páginas ----------
+  function pVisao() {
+    const r = rng(), p = C.previous(r);
+    const f = flt(r), t = C.totals(f), tp = C.totals(flt(p));
+    const h = hoje(), th = C.totals(flt({ ini: h, fim: h })), ty = C.totals(flt({ ini: C.addDays(h, -1), fim: C.addDays(h, -1) }));
+    const lucroCls = t.lucro >= 0 ? 'pos' : 'neg';
+    const hojeHtml = `<div class="card"><h3>Hoje <span class="sub">${dmy(h)}</span></h3><div class="today">
+      <div class="t"><span>Gasto</span><b>${money(th.gasto)}</b><small>ontem ${money(ty.gasto)}</small></div>
+      <div class="t"><span>Receita</span><b>${money(th.comissao)}</b><small>ontem ${money(ty.comissao)}</small></div>
+      <div class="t"><span>Lucro</span><b class="${cls(th.lucro)}">${money(th.lucro)}</b><small>ontem ${money(ty.lucro)}</small></div>
+      <div class="t"><span>Vendas</span><b>${num(th.vendas)}</b><small>ontem ${num(ty.vendas)} · ROAS ${ratio(th.roas)}</small></div></div></div>`;
+    const kpis = `<div class="grid kpis">
+      ${kpi('Lucro', t.lucro >= 0 ? '#2ee6a0' : '#ff5d73', money(t.lucro), delta(t.lucro, tp.lucro), 'big ' + lucroCls)}
+      ${kpi('Receita líquida', '#7c83ff', money(t.comissao), delta(t.comissao, tp.comissao))}
+      ${kpi('Gasto em anúncios', '#ff5d73', money(t.gasto), delta(t.gasto, tp.gasto, { neutral: 1 }))}
+      ${kpi('ROAS', '#5b9bff', ratio(t.roas), delta(t.roas, tp.roas))}</div>
+      <div class="grid mini">
+        <div class="m"><span>Vendas</span><b>${num(t.vendas)}</b></div>
+        <div class="m"><span>CPA</span><b>${money(t.cpa)}</b></div>
+        <div class="m"><span>ROI</span><b class="${cls(t.roi)}">${pct(t.roi)}</b></div>
+        <div class="m"><span>CTR (link)</span><b>${pct(t.ctr)}</b></div>
+        <div class="m"><span>Estornos</span><b class="${t.estornos ? 'neg' : ''}">${num(t.estornos)}</b></div>
+        <div class="m"><span>Vendas sem origem</span><b class="${t.semOrigem ? '' : ''}">${num(t.semOrigem)}</b></div></div>`;
+    // top 3 anúncios
+    const ads = C.byLevel(f, 'anuncio').filter(a => a.id !== '(sem origem)' && a.gasto > 0).sort((a, b) => b.lucro - a.lucro).slice(0, 3);
+    const top = ads.length ? ads.map((a, i) => `<div class="ad"><div class="rk">${i + 1}</div><div class="nm"><b>${esc(a.nome)}</b><small>ROAS ${ratio(a.roas)} · ${num(a.vendas)} vendas</small><small>${esc(a.conj)}</small></div><div class="nu"><b class="${cls(a.lucro)}">${money(a.lucro)}</b><small>lucro</small></div></div>`).join('') : '<div class="empty">Sem anúncios com gasto neste período.</div>';
+    // últimas vendas
+    const last = f.vendas.slice().sort((a, b) => b.aprovada_em.localeCompare(a.aprovada_em)).slice(0, 6);
+    const lastHtml = last.length ? last.map(v => `<div class="sm-row"><div class="nm"><b>${esc(v.produto)}</b><small>${dm(v.dia)} ${v.aprovada_em.slice(11)} · ${esc(v.anuncio || 'sem origem')}</small></div><div class="vl ${v.valida < 0 ? 'neg' : 'pos'}">${v.valida < 0 ? '−' : '+'}${money(v.comissao)}</div></div>`).join('') : '<div class="empty">Sem vendas.</div>';
+    return hojeHtml + kpis + `<div class="grid two"><div class="card"><h3>Receita × Gasto por dia <span class="sub">linha = lucro</span></h3><div class="chart-wrap"><canvas id="chDia"></canvas></div></div>
+      <div class="card"><h3>Top 3 anúncios <span class="sub">por lucro</span></h3><div class="top3">${top}</div></div></div>
+      <div class="grid two eq"><div class="card"><h3>Lucro por campanha</h3><div class="chart-wrap sm"><canvas id="chCamp"></canvas></div></div>
+      <div class="card"><h3>Últimas vendas <span class="sub"><a href="#/vendas" style="color:var(--acc);text-decoration:none">ver todas →</a></span></h3><div class="sales-mini">${lastHtml}</div></div></div>`;
+  }
+  function chVisao() {
+    const r = rng(), f = flt(r);
+    let days = C.byDay(f, r.ini, r.fim);
+    while (days.length > 1 && !days[0].gasto && !days[0].comissao && !days[0].vendas) days.shift();
+    chart('chDia', { data: { labels: days.map(d => dm(d.dia)), datasets: [
+      { type: 'line', label: 'Lucro', data: days.map(d => d.lucro), borderColor: '#ffffff', backgroundColor: '#ffffff', borderWidth: 2, tension: .35, pointRadius: days.length > 20 ? 0 : 3, pointBackgroundColor: days.map(d => d.lucro >= 0 ? '#2ee6a0' : '#ff5d73'), pointBorderColor: '#0b0e17', order: 0 },
+      { type: 'bar', label: 'Receita', data: days.map(d => d.comissao), backgroundColor: '#7c83ff', borderRadius: 5, order: 1 },
+      { type: 'bar', label: 'Gasto', data: days.map(d => d.gasto), backgroundColor: 'rgba(255,93,115,.75)', borderRadius: 5, order: 1 }] },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8 } }, tooltip: Object.assign({}, tip, { callbacks: { label: c => ' ' + c.dataset.label + ': ' + money(c.parsed.y) } }) },
+        scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } }, y: { ticks: { callback: v => moneyC(v) }, grid: { color: '#1a2238' } } } } });
+    const camps = C.byLevel(f, 'campanha').filter(c => c.id !== '(sem origem)').sort((a, b) => b.lucro - a.lucro);
+    chart('chCamp', { type: 'bar', data: { labels: camps.map(c => c.nome.length > 34 ? c.nome.slice(0, 33) + '…' : c.nome), datasets: [{ label: 'Lucro', data: camps.map(c => c.lucro), backgroundColor: camps.map(c => c.lucro >= 0 ? '#2ee6a0' : '#ff5d73'), borderRadius: 6, barThickness: 22 }] },
+      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: Object.assign({}, tip, { callbacks: { label: c => ' Lucro: ' + money(c.parsed.x) } }) }, scales: { x: { ticks: { callback: v => moneyC(v) }, grid: { color: '#1a2238' } }, y: { grid: { display: false } } } } });
+  }
+
+  const COLS_BASE = [{ k: 'gasto', t: 'Gasto' }, { k: 'vendas', t: 'Vendas' }, { k: 'comissao', t: 'Receita' }, { k: 'lucro', t: 'Lucro' }, { k: 'roas', t: 'ROAS' }, { k: 'cpa', t: 'CPA' }, { k: 'roi', t: 'ROI' }, { k: 'ctr', t: 'CTR', cls: 'xl-only' }, { k: 'estornos', t: 'Estornos' }];
+  function tabela(level, title, hint) {
+    const r = rng(), f = flt(r); const rows = C.byLevel(f, level);
+    rows.forEach(x => { if (x.id === '(sem origem)') x.__last = true; });
+    const tot = C.totals(f);
+    const cols = [{ k: 'nome', t: { campanha: 'Campanha', conjunto: 'Conjunto', anuncio: 'Anúncio' }[level] }].concat(COLS_BASE);
+    const { rows: srt, st } = sortRows(level, rows, 'lucro');
+    const sub = x => level === 'campanha' ? `ID ${esc(x.id)}` : level === 'conjunto' ? esc(x.camp) : esc(x.conj) + ' · ' + esc(x.camp);
+    const body = srt.map(x => {
+      const so = x.id === '(sem origem)';
+      const go = so ? 'Ver vendas →' : level === 'campanha' ? 'Ver conjuntos →' : level === 'conjunto' ? 'Ver anúncios →' : '';
+      return `<tr class="${go ? 'click' : ''} ${so ? 'muted-row' : ''}" data-lv="${level}" data-id="${esc(x.id)}" data-camp="${esc(x.campId)}">
+        <td class="nm"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${go ? `<span class="go">${go}</span>` : ''}</td>
+        <td>${so ? '—' : money(x.gasto)}</td><td>${num(x.vendas)}</td><td>${money(x.comissao)}</td><td class="${cls(x.lucro)}">${money(x.lucro)}</td>
+        <td class="${x.roas == null ? 'zero' : x.roas >= 1 ? 'pos' : 'neg'}">${ratio(x.roas)}</td><td>${so ? '—' : money(x.cpa)}</td><td class="${cls(x.roi)}">${pct(x.roi)}</td><td class="xl-only">${pct(x.ctr)}</td><td class="${x.estornos ? 'neg' : 'zero'}">${num(x.estornos)}</td></tr>`;
+    }).join('');
+    const foot = `<tr><td>Total</td><td>${money(tot.gasto)}</td><td>${num(tot.vendas)}</td><td>${money(tot.comissao)}</td><td class="${cls(tot.lucro)}">${money(tot.lucro)}</td><td class="${tot.roas >= 1 ? 'pos' : 'neg'}">${ratio(tot.roas)}</td><td>${money(tot.cpa)}</td><td class="${cls(tot.roi)}">${pct(tot.roi)}</td><td class="xl-only">${pct(tot.ctr)}</td><td>${num(tot.estornos)}</td></tr>`;
+    const best = rows.filter(x => x.id !== '(sem origem)' && x.gasto > 0);
+    const bw = best.slice().sort((a, b) => b.lucro - a.lucro);
+    const ins = best.length ? `<div class="insights">
+      <div class="insight"><span>Melhor lucro</span><b class="pos">${money(bw[0].lucro)}</b><small>${esc(bw[0].nome)}</small></div>
+      <div class="insight"><span>Pior resultado</span><b class="${cls(bw[bw.length - 1].lucro)}">${money(bw[bw.length - 1].lucro)}</b><small>${esc(bw[bw.length - 1].nome)}</small></div>
+      <div class="insight"><span>No prejuízo</span><b>${bw.filter(x => x.lucro < 0).length} de ${bw.length}</b></div></div>` : '';
+    return ins + `<div class="card tbl-card"><div class="tbl-head"><h3>${title}</h3><span class="hint">${hint}</span></div>
+      ${rows.length ? `<div class="tbl-wrap"><table><thead>${thead(level, cols, st)}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>` : '<div class="empty">Sem dados neste período/filtro.</div>'}</div>`;
+  }
+
+  const STATUS = { APPROVED: ['Aprovada', 'ok'], COMPLETE: ['Concluída', 'ok'], REFUNDED: ['Reembolsada', 'bad'], CHARGEBACK: ['Chargeback', 'bad'], CANCELLED: ['Cancelada', 'gray'], PROTESTED: ['Em disputa', 'warn'], DELAYED: ['Atrasada', 'warn'] };
+  const PAG = { PIX: 'Pix', CREDIT_CARD: 'Cartão', BOLETO: 'Boleto', PAYPAL: 'PayPal' };
+  function pVendas() {
+    const r = rng(), f = flt(r); let rows = f.vendas.slice();
+    const all = rows.length, ap = rows.filter(v => v.valida === 1), es = rows.filter(v => v.valida === -1), so = rows.filter(v => v.valida === 1 && C.semOrigem(v));
+    const flt2 = S.vendasFiltro;
+    if (flt2 === 'aprovadas') rows = ap; else if (flt2 === 'estornos') rows = es; else if (flt2 === 'semorigem') rows = so;
+    const cols = [{ k: 'aprovada_em', t: 'Data/hora' }, { k: 'produto', t: 'Produto', cls: 'l' }, { k: 'comissao', t: 'Você recebe' }, { k: 'status', t: 'Status' }, { k: 'origem', t: 'Origem (campanha › conjunto › anúncio)', cls: 'l' }, { k: 'capi', t: 'Meta CAPI' }];
+    rows.forEach(v => v.origem = v.ad_id ? v.campanha + v.conjunto + v.anuncio : '');
+    const { rows: srt0, st } = sortRows('vendas', rows, 'aprovada_em');
+    const srt = srt0.slice(0, S.vendasLimit);
+    const comTot = ap.reduce((s, v) => s + v.comissao, 0), est = es.reduce((s, v) => s + v.comissao, 0);
+    const body = srt.map(v => {
+      const stt = STATUS[v.status] || [v.status, 'gray'];
+      const orig = v.ad_id || v.campaign_id ? `<b>${esc(v.anuncio || '—')}</b><small>${esc(v.campanha)} › ${esc(v.conjunto)}</small>` : '<span class="badge warn">sem origem</span>';
+      const capi = v.capi === 'ok' ? '<span class="badge ok">enviado</span>' : v.capi ? `<span class="badge warn" title="${esc(v.capi)}">sem dados</span>` : '<span class="muted">—</span>';
+      return `<tr class="${v.valida < 0 ? 'muted-row' : ''}"><td><b>${dm(v.dia)}</b> <span class="muted">${v.aprovada_em.slice(11)}</span><small class="muted" style="display:block;font-size:11.5px">${esc(v.transacao)}</small></td>
+        <td class="nm l"><b>${esc(v.produto)}</b><small>${money(v.preco)} · ${esc(PAG[v.pagamento] || v.pagamento || '—')}</small></td><td class="${v.valida < 0 ? 'neg' : 'pos'}">${v.valida < 0 ? '−' : ''}${money(v.comissao)}</td>
+        <td><span class="badge ${stt[1]}">${esc(stt[0])}</span></td><td class="nm l">${orig}</td><td>${capi}</td></tr>`;
+    }).join('');
+    const mais = rows.length > srt.length ? `<div style="padding:14px;text-align:center"><button class="btn" data-more="1">Mostrar mais (${rows.length - srt.length} restantes)</button></div>` : '';
+    const chip = (k, t, n) => `<button data-vf="${k}" class="${flt2 === k ? 'on' : ''}">${t} · ${n}</button>`;
+    return `<div class="insights">
+      <div class="insight"><span>Vendas aprovadas</span><b>${ap.length}</b></div><div class="insight"><span>Receita</span><b class="pos">${money(comTot)}</b></div>
+      <div class="insight"><span>Estornos</span><b class="${es.length ? 'neg' : ''}">${es.length} · ${money(est)}</b></div><div class="insight"><span>Sem origem</span><b>${so.length}</b></div></div>
+      <div class="card tbl-card"><div class="tbl-head"><h3>Vendas</h3><span class="hint">estornos ficam na lista mas não entram na receita</span></div>
+      <div class="filters-row">${chip('todas', 'Todas', all)}${chip('aprovadas', 'Aprovadas', ap.length)}${chip('estornos', 'Estornos', es.length)}${chip('semorigem', 'Sem origem', so.length)}</div>
+      ${rows.length ? `<div class="tbl-wrap"><table><thead>${thead('vendas', cols, st)}</thead><tbody>${body}</tbody></table></div>${mais}` : '<div class="empty">Nenhuma venda neste filtro.</div>'}</div>`;
+  }
+
+  function pHorarios() {
+    const r = rng(), f = flt(r); const hrs = C.byHour(f.vendas), wd = C.byWeekday(f.vendas);
+    const bh = hrs.reduce((a, b) => b.vendas > a.vendas ? b : a, hrs[0]), bd = wd.reduce((a, b) => b.vendas > a.vendas ? b : a, wd[0]);
+    const grid = Array.from({ length: 7 }, () => Array(24).fill(0)); let mx = 0;
+    f.vendas.forEach(v => { if (v.valida !== 1) return; const d = C.dayToDate(v.dia).getUTCDay(), h = +v.aprovada_em.slice(11, 13); mx = Math.max(mx, ++grid[d][h]); });
+    const heat = '<div class="heat"><div class="hrow hh"><span></span>' + Array.from({ length: 24 }, (_, h) => `<i>${h % 3 === 0 ? h : ''}</i>`).join('') + '</div>' +
+      [1, 2, 3, 4, 5, 6, 0].map(d => `<div class="hrow"><span>${DOW[d]}</span>${grid[d].map((n, h) => `<i class="cell" title="${DOW[d]} ${h}h: ${n} venda(s)" style="background:${n ? `rgba(124,131,255,${.22 + .78 * n / mx})` : 'rgba(255,255,255,.035)'}">${n || ''}</i>`).join('')}</div>`).join('') + '</div>';
+    return `<div class="insights"><div class="insight"><span>Melhor horário</span><b>${bh.vendas ? bh.hora + 'h · ' + bh.vendas + ' vendas' : '—'}</b></div>
+      <div class="insight"><span>Melhor dia da semana</span><b>${bd.vendas ? DOW[bd.dow] + ' · ' + bd.vendas + ' vendas' : '—'}</b></div></div>
+      <div class="grid two eq"><div class="card"><h3>Vendas por hora do dia</h3><div class="chart-wrap sm"><canvas id="chHora"></canvas></div></div>
+      <div class="card"><h3>Vendas por dia da semana</h3><div class="chart-wrap sm"><canvas id="chSem"></canvas></div></div></div>
+      <div class="card"><h3>Mapa de calor <span class="sub">vendas por dia × hora</span></h3><div class="tbl-wrap">${heat}</div></div>`;
+  }
+  function chHorarios() {
+    const r = rng(), f = flt(r); const hrs = C.byHour(f.vendas), wd = C.byWeekday(f.vendas);
+    const opt = lab => ({ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: Object.assign({}, tip, { callbacks: { label: c => ' ' + c.parsed.y + ' venda(s)', afterLabel: c => ' Comissão: ' + money(c.dataset.com[c.dataIndex]) } }) },
+      scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#1a2238' } } } });
+    chart('chHora', { type: 'bar', data: { labels: hrs.map(h => h.hora + 'h'), datasets: [{ data: hrs.map(h => h.vendas), com: hrs.map(h => h.comissao), backgroundColor: '#7c83ff', borderRadius: 4 }] }, options: Object.assign(opt(), { }) });
+    const wo = [1, 2, 3, 4, 5, 6, 0];
+    chart('chSem', { type: 'bar', data: { labels: wo.map(d => DOW[d]), datasets: [{ data: wo.map(d => wd[d].vendas), com: wo.map(d => wd[d].comissao), backgroundColor: '#2ee6a0', borderRadius: 6 }] }, options: opt() });
+  }
+
+  // ---------- render ----------
+  const TITLES = { campanhas: ['Campanhas', 'clique numa linha para ver os conjuntos'], conjuntos: ['Conjuntos de anúncios', 'clique numa linha para ver os anúncios'], anuncios: ['Anúncios', 'quais criativos dão lucro'] };
+  function render(keepScroll) {
+    const y = window.scrollY; setCharts(); const v = $('#view');
+    if (!S.data) { v.innerHTML = '<div class="loading">Carregando…</div>'; return; }
+    let html = '';
+    if (S.error) html += `<div class="card" style="border-color:rgba(255,93,115,.5)"><b class="neg">Não foi possível carregar os dados ao vivo.</b><div class="muted" style="margin-top:4px">${esc(S.error)} Mostrando dados de exemplo por enquanto. <a href="#" id="lnkCfg" style="color:var(--acc)">Abrir configuração</a></div></div>`;
+    const R = S.route;
+    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'vendas' ? pVendas() : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
+    v.innerHTML = html;
+    if (R === 'visao') chVisao(); if (R === 'horarios') chHorarios();
+    if (R === 'ia' && window.IA) window.IA.mount();
+    if (R === 'ajustes' && window.CONTAS) window.CONTAS.mount();
+    if (keepScroll) window.scrollTo(0, y);
+  }
+
+  // ---------- eventos ----------
+  function route() { const h = (location.hash || '#/visao').replace('#/', ''); S.route = ROUTES.some(r => r[0] === h) ? h : 'visao'; window.scrollTo(0, 0); if (S.data) { chrome(); render(); } }
+  window.addEventListener('hashchange', route);
+  document.addEventListener('click', e => {
+    const t = e.target;
+    const pb = t.closest('#presetSeg button'); if (pb) { ui.preset = pb.dataset.p; if (ui.preset === 'custom' && !ui.ini) { const r = C.range('7d', hoje()); ui.ini = r.ini; ui.fim = r.fim; } saveUi(); chrome(); render(true); return; }
+    const xb = t.closest('#chips button'); if (xb) { if (xb.dataset.x === 'camp') { ui.camp = ''; ui.adset = ''; } else ui.adset = ''; saveUi(); chrome(); render(true); return; }
+    const th = t.closest('th[data-sk]'); if (th) { const k = th.dataset.sk, c = th.dataset.c, cur = S.sort[k]; S.sort[k] = cur && cur.col === c ? { col: c, dir: -cur.dir } : { col: c, dir: c === 'nome' || c === 'produto' || c === 'origem' ? 1 : -1 }; render(true); return; }
+    const tr = t.closest('tr.click'); if (tr) {
+      const lv = tr.dataset.lv, id = tr.dataset.id;
+      if (id === '(sem origem)') { ui.camp = 'none'; ui.adset = ''; location.hash = '#/vendas'; }
+      else if (lv === 'campanha') { ui.camp = id; ui.adset = ''; location.hash = '#/conjuntos'; }
+      else if (lv === 'conjunto') { ui.camp = tr.dataset.camp; ui.adset = id; location.hash = '#/anuncios'; }
+      saveUi(); chrome(); if (S.data) render(); return;
+    }
+    const vf = t.closest('[data-vf]'); if (vf) { S.vendasFiltro = vf.dataset.vf; S.vendasLimit = 40; render(true); return; }
+    if (t.closest('[data-more]')) { S.vendasLimit += 60; render(true); return; }
+    if (t.id === 'lnkCfg') { e.preventDefault(); openCfg(); }
+  });
+  $('#campSel').addEventListener('change', e => { ui.camp = e.target.value; ui.adset = ''; saveUi(); chrome(); render(true); });
+  ['#dIni', '#dFim'].forEach(s => $(s).addEventListener('change', () => { if ($('#dIni').value && $('#dFim').value) { ui.ini = $('#dIni').value; ui.fim = $('#dFim').value; ui.preset = 'custom'; saveUi(); chrome(); render(true); } }));
+  $('#btnRefresh').addEventListener('click', () => carregar(true));
+
+  // configuração / modo ao vivo
+  const dlg = $('#dlg'); const msg = (t, ok) => { const m = $('#dlgMsg'); m.hidden = !t; m.textContent = t || ''; m.className = 'dlg-msg' + (ok ? ' ok' : ''); };
+  function openCfg() { $('#inEndpoint').value = endpoint(); $('#inKey').value = LS.get(K_KEY); msg(''); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); document.dispatchEvent(new Event('rhm:dialog')); }
+  function closeCfg() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); }
+  ['#btnConfig', '#btnConfigM'].forEach(s => $(s).addEventListener('click', openCfg));
+  $('#dlgCancel').addEventListener('click', closeCfg);
+  $('#lnkAjustes').addEventListener('click', e => { e.preventDefault(); closeCfg(); location.hash = '#/ajustes'; });
+  $('#dlgDemo').addEventListener('click', () => { LS.del(K_END); LS.del(K_KEY); closeCfg(); carregar(); });
+  $('#dlgConnect').addEventListener('click', async () => {
+    const ep = $('#inEndpoint').value.trim() || CFG.endpoint || '', key = $('#inKey').value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(ep)) return msg('Cole a URL do App da Web (começa com https://script.google.com/ e termina em /exec).');
+    if (!key) return msg('Cole a DASHBOARD_KEY.');
+    msg('Testando conexão…', true);
+    try { await loadLive(ep, key); } catch (e) { return msg(erroTexto(e.message)); }
+    LS.set(K_END, ep); LS.set(K_KEY, key); msg('Conectado!', true); setTimeout(() => { closeCfg(); carregar(); }, 500);
+  });
+
+  // ponte para js/pwa.js
+  window.RHM = { data: () => S.data, endpoint, key: () => LS.get(K_KEY), cfg: CFG, route: () => S.route, render: () => { if (S.data) render(true); } };
+
+  // início
+  chartDefaults(); route(); carregar();
+  if (CFG.atualizarACadaMin > 0) setInterval(() => { if (isLive() && !document.hidden) carregar(true); }, CFG.atualizarACadaMin * 60000);
+})();

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e17">
+  <meta name="color-scheme" content="dark">
+  <meta name="application-name" content="Rastreador">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Rastreador">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1320x2868.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1206x2622.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1290x2796.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1179x2556.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1284x2778.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1170x2532.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1125x2436.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1242x2688.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-750x1334.png">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="Painel de vendas Hotmart + Meta Ads: gasto, receita, lucro e ROAS por campanha, conjunto e anúncio.">
+  <title>Rastreador — Hotmart + Meta Ads</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="toast" class="toast" role="status" hidden><span id="toastMsg"></span><button type="button" class="btn primary" id="toastBtn">Atualizar</button></div>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 32 32" width="22" height="22"><path d="M5 22l7-8 5 5 10-12" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><b>Rastreador</b><small>Hotmart + Meta Ads</small></div></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <div id="modeBadgeSide" class="mode"></div>
+      <button class="btn ghost" id="btnConfig">⚙ Conectar planilha</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="top-row">
+        <div class="mobile-brand"><span class="logo sm"><svg viewBox="0 0 32 32" width="16" height="16"><path d="M5 22l7-8 5 5 10-12" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><b>Rastreador</b></div>
+        <h1 id="pageTitle">Visão geral</h1>
+        <div class="top-actions">
+          <span id="modeBadge" class="mode"></span>
+          <button class="icon-btn" id="btnRefresh" title="Atualizar dados">⟳</button>
+          <button class="icon-btn mobile-only" id="btnConfigM" title="Conectar">⚙</button>
+        </div>
+      </div>
+      <div class="filters" id="filters">
+        <div class="seg" id="presetSeg">
+          <button data-p="hoje">Hoje</button><button data-p="ontem">Ontem</button><button data-p="7d">7 dias</button><button data-p="30d">30 dias</button><button data-p="custom">Período</button>
+        </div>
+        <div class="custom" id="customBox" hidden>
+          <input type="date" id="dIni" aria-label="Data inicial"><span>até</span><input type="date" id="dFim" aria-label="Data final">
+        </div>
+        <label class="sel"><span>Campanha</span><select id="campSel"></select></label>
+        <span class="range-label" id="rangeLabel"></span>
+      </div>
+      <div class="chips" id="chips"></div>
+    </header>
+    <div id="iosHint" class="ios-hint" hidden><span>📲 <b>Instale no iPhone:</b> toque em <b>Compartilhar</b> <span class="sh">⬆︎</span> e depois em <b>Adicionar à Tela de Início</b>.</span><button type="button" id="iosHintX" aria-label="Fechar">✕</button></div>
+    <div id="demoBanner" class="demo-banner" hidden>⚠ DADOS DE EXEMPLO — não são vendas reais. É só para você ver como o painel fica.</div>
+    <section id="view" class="view" aria-live="polite"></section>
+    <footer class="foot" id="foot"></footer>
+  </main>
+  <nav class="tabbar" id="tabbar"></nav>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h2>Conectar à sua planilha</h2>
+    <p class="muted">Cole a URL do App da Web (termina em <code>/exec</code>) e a <b>DASHBOARD_KEY</b> (Apps Script → Configurações do projeto → Propriedades do script). Ficam salvas só neste navegador.</p>
+    <label>URL do App da Web<input id="inEndpoint" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off"></label>
+    <label>Chave do painel (DASHBOARD_KEY)<input id="inKey" type="password" placeholder="cole a chave" autocomplete="off"></label>
+    <div id="dlgMsg" class="dlg-msg" hidden></div>
+    <div class="push-box" id="pushBox">
+      <div class="push-head"><b>🔔 Notificações de venda neste aparelho</b><span id="pushState" class="badge gray">—</span></div>
+      <p class="muted" id="pushHelp"></p>
+      <div class="push-actions">
+        <button type="button" class="btn primary" id="btnPush" hidden>Ativar notificações</button>
+        <button type="button" class="btn" id="btnPushTest" hidden>Enviar teste</button>
+        <button type="button" class="btn ghost" id="btnPushOff" hidden>Desativar</button>
+      </div>
+    </div>
+    <p style="margin:12px 0 0"><a href="#/ajustes" class="btn" id="lnkAjustes">🔗 Contas Meta e pixels</a></p>
+    <p class="muted" style="margin:10px 0 0;font-size:12px">Versão do app: <span id="appVersion">—</span></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" id="dlgDemo">Usar dados de exemplo</button>
+      <span class="grow"></span>
+      <button type="button" class="btn ghost" id="dlgCancel">Fechar</button>
+      <button type="button" class="btn primary" id="dlgConnect">Conectar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="vendor/chart.umd.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/ia.js"></script>
+<script src="js/contas.js"></script>
+<script src="js/app.js"></script>
+<script src="js/pwa.js"></script>
+</body>
+</html>
