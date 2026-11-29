@@ -2,7 +2,7 @@
  * VERSÃO: mude (ou rode `node testes/bump-sw.js`) sempre que alterar qualquer arquivo do site. É isso que faz o app instalado
  * baixar a versão nova: o navegador compara o sw.js byte a byte; se mudou, instala o novo cache e avisa "Nova versão disponível".
  */
-const VERSION = 'v1.4.1-b5f0a3430f';
+const VERSION = 'v1.4.2-1491a0a23d';
 const SHELL_CACHE = 'rastreador-shell-' + VERSION;
 const DATA_CACHE = 'rastreador-dados';            // dados ao vivo (sobrevivem a trocas de versão)
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'js/calc.js', 'js/app.js', 'js/pwa.js', 'js/ia.js', 'js/contas.js', 'vendor/chart.umd.js',

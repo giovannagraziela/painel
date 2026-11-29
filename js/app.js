@@ -55,7 +55,50 @@
   function erroTexto(m) {
     return m === 'chave' ? 'Chave incorreta (confira a DASHBOARD_KEY nas Propriedades do script).'
       : m === 'rede' ? 'Não consegui falar com o App da Web. Confira a URL e se a implantação está como “Qualquer pessoa”.'
-      : m === 'resposta' ? 'O endereço respondeu algo inesperado. Confira se é a URL que termina em /exec e se você implantou a versão nova do script.' : m;
+      : m === 'resposta' ? 'O endereço respondeu algo inesperado. Confira se é a URL que termina em /exec e se você implantou a versão nova do script.'
+      : m === 'ocupado' ? 'Já tem uma atualização em andamento. Tente de novo em alguns instantes.'
+      : m === 'acao' ? 'O seu script ainda é a versão antiga. Cole o novo Code.gs no Apps Script e publique uma Nova versão da implantação.'
+      : m;
+  }
+  function parseAgenda(s) {
+    const m = String(s || '').match(/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/);
+    return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
+  }
+  function haTempo(s) {
+    const d = parseAgenda(s); if (!d) return '';
+    const min = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+    if (min < 1) return 'agora';
+    if (min === 1) return 'há 1 min';
+    if (min < 60) return 'há ' + min + ' min';
+    const h = Math.floor(min / 60);
+    if (h === 1) return 'há 1 hora';
+    if (h < 24) return 'há ' + h + ' horas';
+    return 'em ' + dmy(s.slice(0, 10)) + ' às ' + s.slice(11, 16);
+  }
+  async function postAcao(action, extra) {
+    const ep = endpoint();
+    let r; try { r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action, key: LS.get(K_KEY) }, extra || {})), redirect: 'follow' }); }
+    catch (e) { throw new Error('rede'); }
+    let j; try { j = await r.json(); } catch (e) { throw new Error('resposta'); }
+    return j;
+  }
+  async function atualizarAgora() {
+    if (S._syncing) return;
+    const b = $('#btnRefresh');
+    if (!isLive()) { carregar(true); return; }
+    S._syncing = true; b.classList.add('spin');
+    const foot = $('#foot'); if (foot) foot.textContent = 'Atualizando…';
+    try {
+      const j = await postAcao('sincronizar_agora');
+      if (!j.ok) throw new Error(j.mensagem || erroTexto(j.erro || 'resposta'));
+      if (j.gasto_atualizado_em && S.data) S.data.gasto_atualizado_em = j.gasto_atualizado_em;
+      await carregar(true);
+    } catch (e) {
+      S.error = erroTexto(e.message);
+      b.classList.remove('spin');
+      chrome(); render(true);
+    }
+    S._syncing = false; b.classList.remove('spin');
   }
   async function carregar(silencioso) {
     const b = $('#btnRefresh'); b.classList.add('spin');
@@ -84,7 +127,14 @@
     ['#modeBadge', '#modeBadgeSide'].forEach(s => { const e = $(s); e.className = 'mode ' + (demo ? 'demo' : 'live'); e.innerHTML = badge; });
     $('#demoBanner').hidden = !demo;
     $('#demoBanner').textContent = '⚠ DADOS DE EXEMPLO — não são vendas reais. É só para você ver como o painel vai ficar quando conectar à sua planilha.';
-    $('#foot').textContent = S.data ? (demo ? 'Demonstração · ' : '') + (S.data.__offline ? '📴 Sem internet — mostrando os últimos dados salvos · ' : '') + 'Atualizado em ' + S.data.gerado_em.replace(/^(\d{4})-(\d\d)-(\d\d) /, '$3/$2/$1 às ') + ' (' + (S.data.tz || 'America/Sao_Paulo') + ')' : '';
+    let foot = '';
+    if (S.data) {
+      foot = (demo ? 'Demonstração · ' : '') + (S.data.__offline ? '📴 Sem internet — mostrando os últimos dados salvos · ' : '');
+      foot += 'Atualizado em ' + S.data.gerado_em.replace(/^(\d{4})-(\d\d)-(\d\d) /, '$3/$2/$1 às ') + ' (' + (S.data.tz || 'America/Sao_Paulo') + ')';
+      const ha = !demo && S.data.gasto_atualizado_em ? haTempo(S.data.gasto_atualizado_em) : '';
+      if (ha) foot += ' · Gasto atualizado ' + ha;
+    }
+    $('#foot').textContent = foot;
     document.querySelectorAll('#presetSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === ui.preset));
     $('#customBox').hidden = ui.preset !== 'custom';
     const r = rng(); $('#dIni').value = ui.ini || r.ini; $('#dFim').value = ui.fim || r.fim;
@@ -396,7 +446,7 @@
   });
   $('#campSel').addEventListener('change', e => { ui.camp = e.target.value; ui.adset = ''; saveUi(); chrome(); render(true); });
   ['#dIni', '#dFim'].forEach(s => $(s).addEventListener('change', () => { if ($('#dIni').value && $('#dFim').value) { ui.ini = $('#dIni').value; ui.fim = $('#dFim').value; ui.preset = 'custom'; saveUi(); chrome(); render(true); } }));
-  $('#btnRefresh').addEventListener('click', () => carregar(true));
+  $('#btnRefresh').addEventListener('click', () => atualizarAgora());
 
   // configuração / modo ao vivo
   const dlg = $('#dlg'); const msg = (t, ok) => { const m = $('#dlgMsg'); m.hidden = !t; m.textContent = t || ''; m.className = 'dlg-msg' + (ok ? ' ok' : ''); };
