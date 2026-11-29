@@ -20,7 +20,9 @@
       { id: 'p3333333', nome: 'Pixel geral (padrão)', origem: 'app', pixel_id: '1122334455667788', tem_token: true, token_mascarado: '••••••••CC33', dominios: [], produtos: [], padrao: true }
     ],
     produtos: [{ id: '3851201', nome: 'Método Você no Azul' }, { id: '3914482', nome: 'Mentoria Finanças na Prática' }, { id: '4021190', nome: 'Combo Você no Azul + Planilhas' }],
-    paginas: ['dayane.com.br/metodo-azul', 'dayane.com.br/mentoria', 'lojab.com.br/combo']
+    paginas: ['dayane.com.br/metodo-azul', 'dayane.com.br/mentoria', 'lojab.com.br/combo'],
+    alerta: { ligado: true, min: 60, hora_ini: 7, hora_fim: 23, aberto: false },
+    atencao: { gasto_min: 40, cpa_alvo: 0, sem_venda_am: 1, sem_venda_vm: 1.5, push: false }
   });
   const DEMO_CONTAS = [
     { id: 'act_1048223310', nome: 'Dayane — Conta 01', status: 'Ativa', ativa: true, business: 'BM Principal' },
@@ -29,7 +31,7 @@
     { id: 'act_1048200555', nome: 'Conta antiga', status: 'Desativada', ativa: false, business: 'BM Principal' }
   ];
 
-  const st = { dados: null, modo: '', loading: false, erro: '', msg: null, cx: null, px: null, ocupado: '' };
+  const st = { dados: null, modo: '', loading: false, erro: '', msg: null, cx: null, px: null, ocupado: '', al: null, alSalvando: false, at: null, atSalvando: false };
   const msg = (t, tipo) => { st.msg = t ? { t, tipo: tipo || 'info' } : null; };
   const lista = v => String(v || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
 
@@ -42,7 +44,7 @@
   const erroTxt = j => j && j.mensagem ? j.mensagem
     : j && j.erro === 'acao' ? 'O seu script ainda é a versão antiga. Cole o novo Code.gs no Apps Script e publique uma nova versão da implantação (veja o guia).'
     : j && j.erro === 'chave' ? 'Chave do painel incorreta.' : j && j.erro === 'ocupado' ? 'O script está sincronizando; tente de novo em alguns segundos.' : 'Resposta inesperada do servidor.';
-  const aplicar = j => { st.dados = Object.assign({}, st.dados || {}, { conexoes: j.conexoes, pixels: j.pixels, produtos: j.produtos || (st.dados && st.dados.produtos) || [], paginas: j.paginas || (st.dados && st.dados.paginas) || [] }); };
+  const aplicar = j => { st.dados = Object.assign({}, st.dados || {}, { conexoes: j.conexoes, pixels: j.pixels, produtos: j.produtos || (st.dados && st.dados.produtos) || [], paginas: j.paginas || (st.dados && st.dados.paginas) || [], alerta: j.alerta || (st.dados && st.dados.alerta), atencao: j.atencao || (st.dados && st.dados.atencao) }); };
 
   async function carregar() {
     if (st.loading) return;
@@ -52,6 +54,41 @@
       else { const j = await post('meta_estado'); if (!j.ok) throw new Error(erroTxt(j)); st.dados = j; }
     } catch (e) { st.erro = e.message === 'Failed to fetch' ? 'Não consegui falar com o seu Apps Script (sem internet ou URL incorreta).' : e.message; }
     st.loading = false; redraw();
+  }
+
+  async function salvarAtencao() {
+    const a = st.at; if (!a || st.atSalvando) return;
+    const gasto_min = Math.round(Number(String(a.gasto_min).replace(',', '.')) * 100) / 100;
+    const cpa_alvo = String(a.cpa_alvo).trim() === '' ? 0 : Math.round(Number(String(a.cpa_alvo).replace(',', '.')) * 100) / 100;
+    const sem_venda_am = Number(String(a.sem_venda_am).replace(',', '.'));
+    const sem_venda_vm = Number(String(a.sem_venda_vm).replace(',', '.'));
+    if (!(gasto_min >= 0 && gasto_min <= 100000)) { msg('Gasto mínimo: use um valor de 0 a 100000.', 'warn'); return redraw(); }
+    if (!(cpa_alvo >= 0 && cpa_alvo <= 100000)) { msg('CPA alvo: deixe vazio (automático) ou um valor em reais.', 'warn'); return redraw(); }
+    if (!(sem_venda_am >= 0.2 && sem_venda_vm >= sem_venda_am && sem_venda_vm <= 10)) { msg('Sem venda: o amarelo e o vermelho devem ser multiplicadores de 0,2 a 10, com o vermelho maior ou igual ao amarelo.', 'warn'); return redraw(); }
+    st.atSalvando = true; msg(''); redraw();
+    const payload = { gasto_min, cpa_alvo, sem_venda_am, sem_venda_vm, push: !!a.push };
+    try {
+      if (!live()) st.demo.atencao = Object.assign({}, st.demo.atencao, payload);
+      else { const j = await post('atencao_salvar', payload); if (!j.ok) throw new Error(erroTxt(j)); st.dados.atencao = j.atencao; }
+      if (!live()) st.dados.atencao = st.demo.atencao;
+      msg('Limites de “Merece atenção” salvos.' + (payload.push ? ' Você receberá um aviso quando surgir um alerta vermelho novo.' : ''), 'ok');
+    } catch (e) { msg(e.message, 'bad'); }
+    st.atSalvando = false; redraw();
+  }
+
+  // ---------- alerta de cliques parados ----------
+  async function salvarAlerta() {
+    const a = st.al; if (!a || st.alSalvando) return;
+    const min = Math.round(Number(a.min)), ini = Number(a.ini), fim = Number(a.fim);
+    if (!(min === 0 || (min >= 15 && min <= 1440))) { msg('Minutos sem clique: use 0 (desligado) ou um valor de 15 a 1440.', 'warn'); return redraw(); }
+    st.alSalvando = true; msg(''); redraw();
+    try {
+      if (!live()) st.demo.alerta = { ligado: min > 0, min: min, hora_ini: ini, hora_fim: fim, aberto: false };
+      else { const j = await post('alerta_salvar', { min, hora_ini: ini, hora_fim: fim }); if (!j.ok) throw new Error(erroTxt(j)); st.dados.alerta = j.alerta; }
+      if (!live()) st.dados.alerta = st.demo.alerta;
+      msg(min === 0 ? 'Alerta desligado.' : 'Alerta salvo: avisa após ' + min + ' min sem clique, entre ' + ini + 'h e ' + fim + 'h.', 'ok');
+    } catch (e) { msg(e.message, 'bad'); }
+    st.alSalvando = false; redraw();
   }
 
   // ---------- conexões ----------
@@ -197,6 +234,38 @@
       <label class="ct-chk"><input type="checkbox" data-ct-in="px-padrao" ${f.padrao ? 'checked' : ''}><span><b>Pixel padrão</b><small>usado quando nenhum produto ou página casa</small></span></label>
       <div class="ct-actions"><button class="btn primary" data-ct="px-salvar" ${f.salvando ? 'disabled' : ''}>${f.salvando ? 'Salvando…' : 'Salvar pixel'}</button><button class="btn ghost" data-ct="px-cancelar">Cancelar</button></div></div>`;
   }
+  const horas = (sel, de, ate) => { let o = ''; for (let h = de; h <= ate; h++) o += `<option value="${h}" ${h === sel ? 'selected' : ''}>${String(h).padStart(2, '0')}h</option>`; return o; };
+  function hAlerta(d) {
+    const al = d.alerta; if (!al) return '';
+    if (!st.al) st.al = { min: al.min, ini: al.hora_ini, fim: al.hora_fim };
+    const a = st.al;
+    return `<div class="card"><h3>3. Alerta de cliques parados <span class="sub">${al.ligado ? 'ligado' : 'desligado'}</span></h3>
+      <p class="muted">Se os anúncios estão gastando hoje e nenhum clique chega na sua página por muito tempo, você recebe <b>uma</b> notificação (e no Telegram, se configurado). Quando os cliques voltam, vem um aviso de "voltou". Cliques de teste (utm_content começando com <code>teste</code>) não contam.</p>
+      <div class="ct-form"><div class="al-row">
+        <label>Avisar após quantos minutos sem clique? (0 = desligado)<input data-ct-in="al-min" inputmode="numeric" value="${esc(a.min)}" maxlength="4" autocomplete="off"></label>
+        <label>Só a partir de<select data-ct-in="al-ini">${horas(Number(a.ini), 0, 23)}</select></label>
+        <label>Até<select data-ct-in="al-fim">${horas(Number(a.fim), 1, 24)}</select></label></div>
+        <div class="ct-sub2">Horário de Brasília (America/Sao_Paulo). Fora dele ou com gasto zerado hoje, nada é enviado. O script confere a cada 15 minutos.${al.aberto ? ' <b>Há um alerta aberto agora</b> (será encerrado quando chegar um clique).' : ''}</div>
+        <div class="ct-actions"><button class="btn primary" data-ct="al-salvar" ${st.alSalvando ? 'disabled' : ''}>${st.alSalvando ? 'Salvando…' : 'Salvar alerta'}</button></div></div></div>`;
+  }
+  function hAtencao(d) {
+    const at = d.atencao; if (!at) return '';
+    if (!st.at) st.at = { gasto_min: at.gasto_min, cpa_alvo: at.cpa_alvo || '', sem_venda_am: at.sem_venda_am, sem_venda_vm: at.sem_venda_vm, push: !!at.push };
+    const a = st.at;
+    return `<div class="card"><h3>4. Merece atenção <span class="sub">alertas na aba Atenção</span></h3>
+      <p class="muted">Na página inicial aparece uma faixa compacta com o resumo (vermelho/amarelo). Toque nela — ou na aba <b>Atenção</b> — para ver a lista de campanhas (e anúncios, quando for o caso) com CPA caro, gasto sem venda, CTR baixo, CPC/CPM alto, queda de cliques, frequência alta ou checkouts sem venda na Hotmart. Os números são do período que você selecionou, comparados com a média da conta.</p>
+      <div class="ct-form"><div class="al-row">
+        <label>Gasto mínimo para analisar (R$)<input data-ct-in="at-min" inputmode="decimal" value="${esc(a.gasto_min)}" maxlength="8" autocomplete="off"></label>
+        <label>CPA alvo (R$), vazio = automático<input data-ct-in="at-cpa" inputmode="decimal" value="${esc(a.cpa_alvo)}" placeholder="média da conta" maxlength="8" autocomplete="off"></label>
+      </div>
+      <div class="al-row">
+        <label>Sem venda, alerta amarelo ao gastar X vezes o CPA<input data-ct-in="at-am" inputmode="decimal" value="${esc(a.sem_venda_am)}" maxlength="5" autocomplete="off"></label>
+        <label>Sem venda, alerta vermelho ao gastar X vezes o CPA<input data-ct-in="at-vm" inputmode="decimal" value="${esc(a.sem_venda_vm)}" maxlength="5" autocomplete="off"></label>
+      </div>
+      <label class="ct-chk"><input type="checkbox" data-ct-in="at-push" ${a.push ? 'checked' : ''}><span><b>Avisar no celular (e no Telegram) quando surgir um alerta vermelho novo</b><small>No máximo um aviso por campanha e métrica por dia. Desligado por padrão.</small></span></label>
+      <div class="ct-sub2">Outros limites (CTR, CPC, CPM, frequência, queda de cliques) usam padrões de gestor de tráfego e também podem ser ajustados nas Propriedades do script (<code>ATENCAO_REGRAS</code>).</div>
+      <div class="ct-actions"><button class="btn primary" data-ct="at-salvar" ${st.atSalvando ? 'disabled' : ''}>${st.atSalvando ? 'Salvando…' : 'Salvar limites'}</button></div></div></div>`;
+  }
   function html() {
     const d = st.dados;
     if (st.erro && !d) return `<div class="card" style="border-color:rgba(255,93,115,.5)"><b class="neg">Não consegui abrir a tela.</b><div class="muted" style="margin-top:4px">${esc(st.erro)}</div><div class="ia-actions"><button class="btn" data-ct="recarregar">Tentar de novo</button></div></div>`;
@@ -213,6 +282,8 @@
       <div class="card"><h3>2. Pixels e API de Conversões <span class="sub">${d.pixels.length}</span></h3>
         ${d.pixels.length ? d.pixels.map(hPx).join('') : '<p class="muted">Nenhum pixel ainda. Adicione abaixo.</p>'}
         ${st.px ? hPxForm() : '<div class="ct-actions"><button class="btn primary" data-ct="px-novo">+ Adicionar pixel</button></div>'}</div>
+      ${hAlerta(d)}
+      ${hAtencao(d)}
       <div class="card"><h3>Como a venda escolhe o pixel</h3><ol class="ia-ul"><li><b>Produto:</b> se o produto da venda está marcado em algum pixel, usa esse.</li><li><b>Página:</b> senão, olha a página onde a pessoa clicou (<code>dominio/slug</code> mais específico vence).</li><li><b>Padrão:</b> senão, usa o pixel marcado como padrão.</li></ol></div></div>`;
   }
 
@@ -221,6 +292,11 @@
   document.addEventListener('input', e => {
     const k = e.target && e.target.dataset && e.target.dataset.ctIn; if (!k) return;
     if (FORM[k]) st[FORM[k][0]][FORM[k][1]] = e.target.value;
+    else if (k === 'al-min' && st.al) st.al.min = e.target.value;
+    else if (k === 'at-min' && st.at) st.at.gasto_min = e.target.value;
+    else if (k === 'at-cpa' && st.at) st.at.cpa_alvo = e.target.value;
+    else if (k === 'at-am' && st.at) st.at.sem_venda_am = e.target.value;
+    else if (k === 'at-vm' && st.at) st.at.sem_venda_vm = e.target.value;
   });
   document.addEventListener('change', e => {
     const t = e.target; if (!t || !t.dataset) return;
@@ -228,6 +304,9 @@
     else if (t.dataset.ctProd !== undefined && st.px) { const i = st.px.produtos.indexOf(t.dataset.ctProd); if (t.checked && i < 0) st.px.produtos.push(t.dataset.ctProd); if (!t.checked && i >= 0) st.px.produtos.splice(i, 1); }
     else if (t.dataset.ctIn === 'px-padrao' && st.px) st.px.padrao = t.checked;
     else if (t.dataset.ctIn === 'px-conexao' && st.px) st.px.conexao = t.value;
+    else if (t.dataset.ctIn === 'al-ini' && st.al) st.al.ini = t.value;
+    else if (t.dataset.ctIn === 'al-fim' && st.al) st.al.fim = t.value;
+    else if (t.dataset.ctIn === 'at-push' && st.at) st.at.push = t.checked;
   });
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-ct]'); if (!b) return;
@@ -248,12 +327,14 @@
     else if (k === 'px-pagina') { st.px.paginas = (st.px.paginas.trim() ? st.px.paginas.trim() + '\n' : '') + b.dataset.pg; redraw(); }
     else if (k === 'px-salvar') salvarPx();
     else if (k === 'px-del') excluirPx(b.dataset.id);
+    else if (k === 'al-salvar') salvarAlerta();
+    else if (k === 'at-salvar') salvarAtencao();
     else if (k === 'recarregar') { st.erro = ''; carregar(); }
   });
 
   window.CONTAS = { html, mount() {
     const modo = live() ? 'live' : 'demo';
-    if (modo !== st.modo) { st.dados = null; st.cx = st.px = null; st.msg = null; st.erro = ''; }
+    if (modo !== st.modo) { st.dados = null; st.al = null; st.at = null; st.cx = st.px = null; st.msg = null; st.erro = ''; }
     if (!st.dados && !st.loading && !st.erro) carregar();
   } };
 })();

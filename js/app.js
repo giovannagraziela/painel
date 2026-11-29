@@ -36,9 +36,10 @@
     vendas: '<svg viewBox="0 0 24 24"><path d="M3 4h2l2.2 11h10.6L20 7H6.2"/><circle cx="9" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/></svg>',
     horarios: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
     ajustes: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/></svg>',
-    ia: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.9L19 10l-5.1 2.1L12 17l-1.9-4.9L5 10l5.1-2.1z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>'
+    ia: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.9L19 10l-5.1 2.1L12 17l-1.9-4.9L5 10l5.1-2.1z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
+    atencao: '<svg viewBox="0 0 24 24"><path d="M12 3.6L2.6 20.2h18.8L12 3.6z"/><path d="M12 10v5.2"/><path d="M12 17.4v.6"/></svg>'
   };
-  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // 4º item = só no menu lateral (no celular abre pela engrenagem)
+  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['atencao', 'Atenção', 'Atenção'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // último com true = só no menu lateral (no celular abre pela engrenagem)
 
   // ---------- dados ----------
   function endpoint() { return LS.get(K_END) || CFG.endpoint || ''; }
@@ -66,6 +67,7 @@
       if (!S.data) { try { S.data = await loadDemo(); S.mode = 'demo'; } catch (e2) {} }
     }
     b.classList.remove('spin');
+    ucNormaliza(S.data);
     if (S.data && ui.camp && ui.camp !== 'none' && !C.campaigns(S.data).some(c => c.id === ui.camp)) { ui.camp = ''; ui.adset = ''; }
     chrome(); render(silencioso);
     document.dispatchEvent(new Event('rhm:data'));
@@ -95,8 +97,13 @@
     if (ui.camp) chips.push(['camp', 'Campanha: ' + (ui.camp === 'none' ? 'sem origem' : nm(ui.camp))]);
     if (ui.adset && S.data) { const g = S.data.gasto.concat(S.data.vendas).find(x => x.adset_id === ui.adset); chips.push(['adset', 'Conjunto: ' + (g ? g.conjunto : ui.adset)]); }
     $('#chips').innerHTML = chips.map(c => `<span class="chip">${esc(c[1])}<button data-x="${c[0]}" title="Remover filtro">✕</button></span>`).join('');
-    $('#nav').innerHTML = ROUTES.map(r => `<a href="#/${r[0]}" class="${S.route === r[0] ? 'on' : ''}">${ICON[r[0]]}<span>${r[1]}</span></a>`).join('');
-    $('#tabbar').innerHTML = ROUTES.filter(r => !r[3]).map(r => `<a href="#/${r[0]}" class="${S.route === r[0] ? 'on' : ''}">${ICON[r[0]]}<span>${r[2]}</span></a>`).join('');
+    const vmNav = (() => { const x = maRes(); return x ? x.alertas.filter(a => a.severidade === 'vermelho').length : 0; })();
+    const linkNav = (r, rotulo) => {
+      const badge = (r[0] === 'atencao' && vmNav) ? '<sup class="tab-badge">' + (vmNav > 99 ? '99+' : vmNav) + '</sup>' : '';
+      return '<a href="#/' + r[0] + '" class="' + (S.route === r[0] ? 'on' : '') + '"><span class="tab-ic">' + ICON[r[0]] + badge + '</span><span>' + rotulo + '</span></a>';
+    };
+    $('#nav').innerHTML = ROUTES.map(r => linkNav(r, r[1])).join('');
+    $('#tabbar').innerHTML = ROUTES.filter(r => !r[3]).map(r => linkNav(r, r[2])).join('');
     $('#pageTitle').textContent = (ROUTES.find(r => r[0] === S.route) || ROUTES[0])[1];
     $('#filters').hidden = $('#chips').hidden = S.route === 'ia' || S.route === 'ajustes';        // filtros de período não se aplicam à análise
   }
@@ -137,7 +144,85 @@
     return '<tr>' + cols.map(c => `<th data-sk="${key}" data-c="${c.k}" class="${st.col === c.k ? 'sorted' : ''} ${c.cls || ''}">${c.t}<span class="ar">${st.col === c.k ? (st.dir < 0 ? '▼' : '▲') : ''}</span></th>`).join('') + '</tr>';
   }
 
+  // ---------- status dos cliques (topo da Visão geral) ----------
+  function ucNormaliza(d) {   // só no modo exemplo: converte "há X min" fixo em horário real
+    const u = d && d.ultimo_clique; if (!u) return;
+    if (u.demo_min != null) u.ultimo_em = new Date(Date.now() - u.demo_min * 60000).toISOString();
+    (u.por_pagina || []).forEach(p => { if (p.demo_min != null) p.ultimo_em = new Date(Date.now() - p.demo_min * 60000).toISOString(); });
+  }
+  const minDesde = iso => iso ? Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000)) : null;
+  const durac = m => m < 1 ? 'menos de 1 min' : m >= 120 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min';
+  function quandoSp(iso) {    // "hoje às 11:56" no fuso da planilha (America/Sao_Paulo)
+    const tz = (S.data && S.data.tz) || 'America/Sao_Paulo', d = new Date(iso);
+    const fmt = (dt, o) => new Intl.DateTimeFormat('pt-BR', Object.assign({ timeZone: tz }, o)).format(dt);
+    const dia = fmt(d, { day: '2-digit', month: '2-digit', year: 'numeric' }), h = fmt(d, { hour: '2-digit', minute: '2-digit' });
+    const dd = { day: '2-digit', month: '2-digit', year: 'numeric' };
+    if (dia === fmt(new Date(), dd)) return 'hoje às ' + h;
+    if (dia === fmt(new Date(Date.now() - 864e5), dd)) return 'ontem às ' + h;
+    return dia.slice(0, 5) + ' às ' + h;
+  }
+  function ucHtml() {
+    const u = S.data && S.data.ultimo_clique; if (!u) return '<div id="ucBox"></div>';
+    const m = minDesde(u.ultimo_em), lim = u.limite_min > 0 ? u.limite_min : 60;
+    const nivel = m == null ? 'none' : m < lim / 2 ? 'ok' : m < lim ? 'warn' : 'bad';
+    const titulo = m == null ? 'Nenhum clique registrado ainda' : 'Último clique há ' + durac(m);
+    const notas = [];
+    if (nivel === 'warn' || nivel === 'bad') {
+      if (u.no_horario === false) notas.push('fora do horário do alerta (' + u.hora_ini + 'h–' + u.hora_fim + 'h)');
+      if (u.gasto_hoje != null && !(u.gasto_hoje > 0)) notas.push('sem gasto hoje');
+    }
+    if (u.alerta_aberto) notas.push('🔔 alerta enviado');
+    const tz = (S.data && S.data.tz) || 'America/Sao_Paulo';
+    const sub = m == null ? 'Confira se o script está colado na página e se o link do anúncio abre a página.' : quandoSp(u.ultimo_em) + ' (' + tz + ')' + (u.ultimo_pagina ? ' · ' + esc(u.ultimo_pagina) : '');
+    const mais = u.parcial ? '+' : '';
+    const pgs = (u.por_pagina || []).map(p => `<div class="uc-pg"><span class="nm">${esc(p.pagina)}</span><span><b>${num(p.hoje)}</b> hoje · ${num(p.ultima_hora)} na última hora · há ${durac(minDesde(p.ultimo_em))}</span></div>`).join('');
+    const alerta = u.ligado === false ? 'Alerta de cliques parados: desligado.' : 'Alerta: avisa após ' + durac(lim) + ' sem clique' + (u.hora_ini != null ? ', entre ' + u.hora_ini + 'h e ' + u.hora_fim + 'h' : '') + '.';
+    return `<div id="ucBox" class="card uc ${nivel}"><div class="uc-top"><i class="uc-dot"></i><div class="uc-main"><b class="uc-t">${titulo}</b><small>${sub}</small></div>
+      <div class="uc-n"><div><b>${num(u.na_ultima_hora)}</b><small>última hora</small></div><div><b>${num(u.hoje)}${mais}</b><small>hoje</small></div></div></div>
+      ${notas.length ? `<div class="uc-note">${esc(notas.join(' · '))}</div>` : ''}
+      ${pgs ? `<div class="uc-pgs">${pgs}</div>` : ''}
+      <div class="uc-foot">${esc(alerta)} <a href="#/ajustes">Ajustar</a>${u.testes_hoje ? ' · ' + num(u.testes_hoje) + ' clique(s) de teste ignorados' : ''}</div></div>`;
+  }
+  setInterval(() => { const el = document.getElementById('ucBox'); if (el && S.route === 'visao' && S.data) el.outerHTML = ucHtml(); }, 30000);
+
   // ---------- páginas ----------
+
+  function maRes() {
+    if (!S.data || !C.atencao) return null;
+    return C.atencao(S.data, rng(), S.data.atencao, { camp: ui.camp, adset: ui.adset, iaRegras: S.data.ia_regras });
+  }
+  function maLista(res) {
+    return res.alertas.map(a => {
+      const vs = a.valor_fmt + ' vs ' + esc(a.ref_label) + ' ' + a.ref_fmt;
+      return `<button type="button" class="ma-item ${a.severidade}" data-ma data-nivel="${esc(a.nivel)}" data-camp="${esc(a.campanha_id || '')}" data-adset="${esc(a.conjunto_id || '')}">
+        <i class="ma-dot"></i><div class="ma-body"><b>${esc(a.nivel_label)}: ${esc(a.alvo_nome)} — ${esc(a.titulo)}</b><small class="ma-met">${esc(a.metrica)}: ${vs}</small><small class="ma-dica">${esc(a.dica)}</small></div>
+        <span class="ma-go">→</span></button>`;
+    }).join('');
+  }
+  function maFaixa() {
+    const res = maRes(); if (!res) return '';
+    const n = res.alertas.length, vm = res.alertas.filter(a => a.severidade === 'vermelho').length, am = n - vm;
+    if (!n && !res.analisadas) return '';
+    if (!n) return `<a href="#/atencao" class="ma-faixa ok"><span class="ma-faixa-ico" aria-hidden="true">✓</span><span>Tudo certo neste período</span><span class="ma-go">›</span></a>`;
+    const bits = [];
+    if (vm) bits.push('<span class="ma-n vm">🔴 ' + vm + '</span>');
+    if (am) bits.push('<span class="ma-n am">🟡 ' + am + '</span>');
+    const frase = n === 1 ? 'campanha merece atenção' : 'campanhas merecem atenção';
+    return `<a href="#/atencao" class="ma-faixa ${vm ? 'has-red' : 'has-yellow'}">${bits.join('<span class="ma-sep"> · </span>')} <span class="ma-faixa-txt">${frase}</span><span class="ma-go">›</span></a>`;
+  }
+  function pAtencao() {
+    const res = maRes();
+    if (!res) return `<div class="card ma"><p class="ma-empty">Não foi possível calcular os alertas neste período.</p></div>`;
+    const n = res.alertas.length, vm = res.alertas.filter(a => a.severidade === 'vermelho').length;
+    const ref = (res.cpa_alvo_origem || 'a média da conta') + (res.cpa_alvo != null ? ': ' + C.atencaoBrl(res.cpa_alvo) : '');
+    const foot = `<div class="ma-foot">Comparado com ${esc(res.cpa_alvo_origem || 'a média da conta')} neste período. Campanhas com gasto abaixo de ${C.atencaoBrl(res.cfg.gasto_min)} ficam de fora. <a href="#/ajustes">Ajustar limites</a></div>`;
+    if (!n && !res.analisadas) return `<div class="card ma"><div class="ma-head"><b>Merece atenção</b></div><p class="ma-empty">Nenhuma campanha gastou o suficiente neste período para ser analisada (mínimo ${C.atencaoBrl(res.cfg.gasto_min)}).</p>${foot}</div>`;
+    if (!n) return `<div class="card ma ok"><div class="ma-head"><b>Merece atenção</b><span class="badge ok">tudo certo</span></div>
+      <p class="ma-empty">Nenhuma campanha merece atenção neste período. As que gastaram pelo menos ${C.atencaoBrl(res.cfg.gasto_min)} estão dentro das referências (${esc(ref)}).</p>${foot}</div>`;
+    return `<div class="card ma ${vm ? 'has-red' : 'has-yellow'}"><div class="ma-head"><b>Merece atenção</b><span class="badge ${vm ? 'bad' : 'warn'}">${n} alerta${n > 1 ? 's' : ''}${vm ? ' · ' + vm + ' vermelho' + (vm > 1 ? 's' : '') : ''}</span></div>
+      <div class="ma-list">${maLista(res)}</div>${foot}</div>`;
+  }
+
   function pVisao() {
     const r = rng(), p = C.previous(r);
     const f = flt(r), t = C.totals(f), tp = C.totals(flt(p));
@@ -166,7 +251,7 @@
     // últimas vendas
     const last = f.vendas.slice().sort((a, b) => b.aprovada_em.localeCompare(a.aprovada_em)).slice(0, 6);
     const lastHtml = last.length ? last.map(v => `<div class="sm-row"><div class="nm"><b>${esc(v.produto)}</b><small>${dm(v.dia)} ${v.aprovada_em.slice(11)} · ${esc(v.anuncio || 'sem origem')}</small></div><div class="vl ${v.valida < 0 ? 'neg' : 'pos'}">${v.valida < 0 ? '−' : '+'}${money(v.comissao)}</div></div>`).join('') : '<div class="empty">Sem vendas.</div>';
-    return hojeHtml + kpis + `<div class="grid two"><div class="card"><h3>Receita × Gasto por dia <span class="sub">linha = lucro</span></h3><div class="chart-wrap"><canvas id="chDia"></canvas></div></div>
+    return ucHtml() + hojeHtml + kpis + maFaixa() + `<div class="grid two"><div class="card"><h3>Receita × Gasto por dia <span class="sub">linha = lucro</span></h3><div class="chart-wrap"><canvas id="chDia"></canvas></div></div>
       <div class="card"><h3>Top 3 anúncios <span class="sub">por lucro</span></h3><div class="top3">${top}</div></div></div>
       <div class="grid two eq"><div class="card"><h3>Lucro por campanha</h3><div class="chart-wrap sm"><canvas id="chCamp"></canvas></div></div>
       <div class="card"><h3>Últimas vendas <span class="sub"><a href="#/vendas" style="color:var(--acc);text-decoration:none">ver todas →</a></span></h3><div class="sales-mini">${lastHtml}</div></div></div>`;
@@ -273,7 +358,7 @@
     let html = '';
     if (S.error) html += `<div class="card" style="border-color:rgba(255,93,115,.5)"><b class="neg">Não foi possível carregar os dados ao vivo.</b><div class="muted" style="margin-top:4px">${esc(S.error)} Mostrando dados de exemplo por enquanto. <a href="#" id="lnkCfg" style="color:var(--acc)">Abrir configuração</a></div></div>`;
     const R = S.route;
-    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'vendas' ? pVendas() : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
+    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'atencao' ? pAtencao() : R === 'vendas' ? pVendas() : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
     v.innerHTML = html;
     if (R === 'visao') chVisao(); if (R === 'horarios') chHorarios();
     if (R === 'ia' && window.IA) window.IA.mount();
@@ -287,7 +372,16 @@
   document.addEventListener('click', e => {
     const t = e.target;
     const pb = t.closest('#presetSeg button'); if (pb) { ui.preset = pb.dataset.p; if (ui.preset === 'custom' && !ui.ini) { const r = C.range('7d', hoje()); ui.ini = r.ini; ui.fim = r.fim; } saveUi(); chrome(); render(true); return; }
-    const xb = t.closest('#chips button'); if (xb) { if (xb.dataset.x === 'camp') { ui.camp = ''; ui.adset = ''; } else ui.adset = ''; saveUi(); chrome(); render(true); return; }
+    const ma = t.closest('[data-ma]');
+    if (ma) {
+      const camp = ma.dataset.camp, adset = ma.dataset.adset, nivel = ma.dataset.nivel;
+      if (camp) ui.camp = camp; else ui.camp = '';
+      ui.adset = (nivel !== 'campanha' && adset) ? adset : '';
+      saveUi();
+      location.hash = (nivel === 'anuncio' || nivel === 'conjunto') ? '#/anuncios' : '#/conjuntos';
+      return;
+    }
+        const xb = t.closest('#chips button'); if (xb) { if (xb.dataset.x === 'camp') { ui.camp = ''; ui.adset = ''; } else ui.adset = ''; saveUi(); chrome(); render(true); return; }
     const th = t.closest('th[data-sk]'); if (th) { const k = th.dataset.sk, c = th.dataset.c, cur = S.sort[k]; S.sort[k] = cur && cur.col === c ? { col: c, dir: -cur.dir } : { col: c, dir: c === 'nome' || c === 'produto' || c === 'origem' ? 1 : -1 }; render(true); return; }
     const tr = t.closest('tr.click'); if (tr) {
       const lv = tr.dataset.lv, id = tr.dataset.id;
