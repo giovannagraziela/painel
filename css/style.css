@@ -457,3 +457,36 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--sat);ba
 .sb-fica{display:block;font-style:normal;font-size:11px;color:var(--acc);margin-top:3px;overflow-wrap:anywhere}
 .sb-aviso{font-size:12px;color:#ffcf6b;background:rgba(255,190,80,.08);border:1px solid rgba(255,190,80,.3);border-radius:8px;padding:6px 8px}
 .sb-form .ct-label+.sb-3{margin-top:6px}
+/* v1.7.0: pausar/ativar e orçamento nas tabelas (js/gerenciar.js) */
+.ger{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px;cursor:default}
+.ger .ger-st{font-size:11px;padding:2px 8px}
+.ger-sw{position:relative;flex:none;width:40px;height:24px;border-radius:99px;border:1px solid var(--line2);background:#252e48;padding:0;transition:background .15s}
+.ger-sw i{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#8a93ad;transition:transform .15s,background .15s}
+.ger-sw.on{background:rgba(46,230,160,.25);border-color:rgba(46,230,160,.6)}
+.ger-sw.on i{transform:translateX(16px);background:var(--green)}
+.ger-sw:focus-visible,.ger-orc:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ger-orc{display:inline-flex;align-items:baseline;gap:2px;border:1px solid var(--line2);background:var(--card2);color:var(--txt);border-radius:8px;padding:3px 8px;font-size:12px;font-weight:700;min-height:26px}
+.ger-orc small{font-weight:500;color:var(--mut);font-size:11px}.ger-orc span{color:var(--acc);margin-left:3px}
+.ger-orc:hover{border-color:var(--acc)}
+.ger-nota,.ger-load{font-size:11px;color:var(--mut)}
+.ger-info{font-size:12px;color:var(--mut);padding:0 16px 10px}
+.ger-info.bad{color:var(--red)}
+.ger-link{background:none;border:0;color:var(--acc);font:inherit;font-weight:600;padding:2px 4px;cursor:pointer}
+.ger-modal{position:fixed;inset:0;z-index:1000;background:rgba(5,8,15,.72);display:flex;align-items:center;justify-content:center;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.ger-caixa{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line2);border-radius:16px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:calc(100vh - 32px);overflow:auto}
+.ger-caixa h3{margin:0 0 6px;font-size:17px}
+.ger-caixa p{margin:6px 0;font-size:13.5px}
+.ger-nome{font-weight:700;overflow-wrap:anywhere}
+.ger-campo{display:block;margin:12px 0 4px;font-size:12.5px;color:var(--mut)}
+.ger-campo input{display:block;width:100%;margin-top:5px;background:#0b1020;border:1px solid var(--line2);border-radius:10px;color:var(--txt);padding:11px 12px;font:inherit;font-size:18px;font-weight:700}
+.ger-campo input:focus{outline:none;border-color:var(--acc)}
+.ger-alerta{background:var(--amber-bg);color:var(--amber);border-radius:9px;padding:8px 10px;font-size:12.5px!important}
+.ger-alerta.bad,.ger-erro{background:var(--red-bg);color:var(--red)}
+.ger-erro{border-radius:9px;padding:8px 10px;font-size:13px;margin-top:8px}
+.ger-botoes{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.ger-botoes .btn{min-height:42px}
+.btn.ger-pausar{background:var(--red);border-color:var(--red);color:#fff}
+.ger-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:1001;background:#16203a;border:1px solid rgba(46,230,160,.5);color:var(--txt);padding:10px 16px;border-radius:12px;font-weight:600;font-size:13.5px;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:calc(100vw - 32px)}
+.ger-toast[hidden]{display:none}
+html.ger-travado body{overflow:hidden}
+@media (max-width:640px){.ger-modal{align-items:flex-end}.ger-caixa{border-radius:16px 16px 12px 12px}.ger-botoes .btn{flex:1}}

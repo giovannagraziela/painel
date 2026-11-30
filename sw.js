@@ -2,10 +2,10 @@
  * VERSÃO: mude (ou rode `node testes/bump-sw.js`) sempre que alterar qualquer arquivo do site. É isso que faz o app instalado
  * baixar a versão nova: o navegador compara o sw.js byte a byte; se mudou, instala o novo cache e avisa "Nova versão disponível".
  */
-const VERSION = 'v1.6.1-d68e4467ad';
+const VERSION = 'v1.7.0-c548675e53';
 const SHELL_CACHE = 'rastreador-shell-' + VERSION;
 const DATA_CACHE = 'rastreador-dados';            // dados ao vivo (sobrevivem a trocas de versão)
-const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'js/calc.js', 'js/app.js', 'js/pwa.js', 'js/ia.js', 'js/contas.js', 'js/subir.js', 'vendor/chart.umd.js',
+const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'js/calc.js', 'js/app.js', 'js/pwa.js', 'js/ia.js', 'js/contas.js', 'js/subir.js', 'js/gerenciar.js', 'vendor/chart.umd.js',
   'data/demo.json', 'data/demo-ia.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 const scopeUrl = self.registration.scope;
 

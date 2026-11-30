@@ -1,0 +1,226 @@
+/* Orçamento e pausar/ativar nas abas Campanhas, Conjuntos e Anúncios.
+   Lê status e orçamento pelo SEU Apps Script (POST com a DASHBOARD_KEY) e muda só depois de você confirmar.
+   O token do Meta nunca vem para o app. Modo exemplo: tudo é simulado no navegador (nada vai para o Meta). */
+(function () {
+  'use strict';
+  const R = () => window.RHM || {};
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const live = () => !!(R().endpoint && R().endpoint() && R().key && R().key());
+  const redraw = () => { if (R().render) R().render(); };
+  const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  const VALIDADE = 3 * 60000;                 // relê status/orçamento do Meta a cada 3 min (quando a aba está aberta)
+  const MAPA = { campanha: 'campanhas', conjunto: 'conjuntos', anuncio: 'anuncios' };
+  const NOME = { campanha: 'campanha', conjunto: 'conjunto', anuncio: 'anúncio' };
+  const ART = { campanha: 'a', conjunto: 'o', anuncio: 'o' };
+  const EFETIVO = {
+    ACTIVE: ['Ativ{a}', 'ok'], PAUSED: ['Pausad{a}', 'gray'], CAMPAIGN_PAUSED: ['Campanha pausada', 'gray'], ADSET_PAUSED: ['Conjunto pausado', 'gray'],
+    IN_PROCESS: ['Processando', 'warn'], WITH_ISSUES: ['Com problemas', 'bad'], PENDING_REVIEW: ['Em análise', 'warn'], DISAPPROVED: ['Reprovad{a}', 'bad'],
+    PREAPPROVED: ['Pré-aprovad{a}', 'warn'], PENDING_BILLING_INFO: ['Pagamento pendente', 'bad'], ARCHIVED: ['Arquivad{a}', 'gray'], DELETED: ['Excluíd{a}', 'gray']
+  };
+  const st = { estr: null, lidoEm: 0, carregando: false, erro: '', modo: '', modal: null, toastT: 0 };
+
+  // ---------- servidor ----------
+  async function post(action, extra) {
+    let j;
+    if (!live()) j = await demoPost(action, extra || {});
+    else {
+      let r; try { r = await fetch(R().endpoint(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action, key: R().key() }, extra || {})), redirect: 'follow' }); }
+      catch (e) { throw new Error('Não consegui falar com o seu Apps Script (sem internet?).'); }
+      try { j = await r.json(); } catch (e) { throw new Error('O Apps Script respondeu algo inesperado. Confira se publicou a Nova versão da implantação.'); }
+    }
+    if (!j || !j.ok) {
+      throw new Error(j && j.mensagem ? j.mensagem + (j.codigo ? ' (código ' + j.codigo + ')' : '')
+        : j && j.erro === 'acao' ? 'O seu Apps Script ainda é a versão antiga. Cole o novo Code.gs e publique uma Nova versão da implantação.'
+        : j && j.erro === 'chave' ? 'Chave do painel incorreta.' : 'Resposta inesperada do servidor.');
+    }
+    return j;
+  }
+
+  // ---------- modo exemplo (simulado) ----------
+  const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+  function demoEstrutura() {
+    const d = R().data ? R().data() : null, out = { ok: true, contas: { act_demo: { nome: 'Conta exemplo', moeda: 'BRL', orc_min_dia: 5.88, ativa: true } }, campanhas: {}, conjuntos: {}, anuncios: {}, erros: [] };
+    const VAL = [30, 50, 80, 120, 200];
+    ((d && d.gasto) || []).forEach(g => {
+      const hc = hash(g.campaign_id), nm = String(g.campanha || ''), cbo = /\bCBO\b/i.test(nm) ? true : /\bABO\b/i.test(nm) ? false : hc % 2 === 0;
+      if (g.campaign_id && !out.campanhas[g.campaign_id]) out.campanhas[g.campaign_id] = { conta: 'act_demo', nome: g.campanha, status: hc % 5 === 3 ? 'PAUSED' : 'ACTIVE', orc_tipo: cbo ? 'diario' : '', orc: cbo ? VAL[hc % 5] : null };
+      const c = out.campanhas[g.campaign_id];
+      if (g.adset_id && !out.conjuntos[g.adset_id]) { const ha = hash(g.adset_id); out.conjuntos[g.adset_id] = { conta: 'act_demo', nome: g.conjunto, campanha: g.campaign_id, status: ha % 6 === 4 ? 'PAUSED' : 'ACTIVE', orc_tipo: cbo ? '' : 'diario', orc: cbo ? null : VAL[ha % 5] }; }
+      if (g.ad_id && !out.anuncios[g.ad_id]) { const hd = hash(g.ad_id); out.anuncios[g.ad_id] = { conta: 'act_demo', nome: g.anuncio, conjunto: g.adset_id, campanha: g.campaign_id, status: hd % 7 === 5 ? 'PAUSED' : 'ACTIVE', efetivo: hd % 11 === 2 ? 'PENDING_REVIEW' : '' }; }
+      void c;
+    });
+    Object.keys(out.campanhas).forEach(id => recalcula(out, 'campanha', id));
+    return out;
+  }
+  async function demoPost(action, d) {
+    await espera(450);
+    if (action === 'ger_estrutura') return demoEstrutura();
+    const it = st.estr && st.estr[MAPA[d.nivel]][d.id];
+    if (!it) return { ok: false, erro: 'id', mensagem: 'Não achei esse item.' };
+    if (action === 'ger_status') return { ok: true, id: d.id, nivel: d.nivel, status: d.status };
+    if (action === 'ger_orcamento') {
+      const v = Number(String(d.valor).replace(/\s|R\$/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+      if (!(v > 0)) return { ok: false, erro: 'valor', mensagem: 'Digite um valor maior que zero.' };
+      if (it.orc_tipo === 'diario' && v < 5.88) return { ok: false, erro: 'meta', codigo: '100/1885272', mensagem: 'Orçamento muito baixo: o orçamento diário mínimo desta conta é R$ 5,88 (exemplo de erro do modo de demonstração).' };
+      return { ok: true, id: d.id, nivel: d.nivel, orc_tipo: it.orc_tipo, orc: Math.round(v * 100) / 100, antes: it.orc };
+    }
+    return { ok: false, erro: 'acao' };
+  }
+
+  // status efetivo: o Meta só devolve de verdade ao vivo; no exemplo, deriva do status dos níveis de cima
+  function recalcula(e, nivel, id) {
+    const it = e[MAPA[nivel]][id]; if (!it) return;
+    if (st.modo === 'live' && it.__real) return;
+    const camp = nivel === 'campanha' ? it : e.campanhas[it.campanha], conj = nivel === 'anuncio' ? e.conjuntos[it.conjunto] : null;
+    it.efetivo = it.status === 'PAUSED' ? 'PAUSED' : camp && camp !== it && camp.status === 'PAUSED' ? 'CAMPAIGN_PAUSED' : conj && conj.status === 'PAUSED' ? 'ADSET_PAUSED' : (it.efetivo === 'PENDING_REVIEW' && it.status === 'ACTIVE' ? 'PENDING_REVIEW' : 'ACTIVE');
+    if (nivel === 'campanha') { Object.keys(e.conjuntos).forEach(k => { if (e.conjuntos[k].campanha === id) recalcula(e, 'conjunto', k); }); }
+    if (nivel !== 'anuncio') { Object.keys(e.anuncios).forEach(k => { const a = e.anuncios[k]; if ((nivel === 'campanha' && a.campanha === id) || (nivel === 'conjunto' && a.conjunto === id)) recalcula(e, 'anuncio', k); }); }
+  }
+
+  // ---------- leitura ----------
+  async function carregar(forcar) {
+    if (st.carregando) return;
+    if (!forcar && st.estr && Date.now() - st.lidoEm < VALIDADE && st.modo === (live() ? 'live' : 'demo')) return;
+    st.carregando = true; st.erro = '';
+    const modo = live() ? 'live' : 'demo';
+    try {
+      const j = await post('ger_estrutura');
+      st.modo = modo; st.estr = j; st.lidoEm = Date.now();
+      if (modo === 'live') ['campanhas', 'conjuntos', 'anuncios'].forEach(k => Object.keys(j[k] || {}).forEach(id => { j[k][id].__real = true; }));
+    } catch (e) { st.erro = e.message; st.lidoEm = Date.now(); }
+    st.carregando = false; redraw();
+  }
+  function precisa() { if (!st.carregando && (!st.estr || Date.now() - st.lidoEm > VALIDADE || st.modo !== (live() ? 'live' : 'demo'))) carregar(); }
+  const item = (nivel, id) => st.estr && st.estr[MAPA[nivel]] ? st.estr[MAPA[nivel]][id] : null;
+  function rotulo(nivel, it) {
+    const e = EFETIVO[it.efetivo || it.status] || [it.efetivo || it.status || '—', 'gray'];
+    return [e[0].replace('{a}', ART[nivel]), e[1]];
+  }
+
+  // ---------- HTML dentro da célula do nome ----------
+  function ctrl(nivel, row) {
+    if (!row || !row.id || row.id === '(sem origem)') return '';
+    const it = item(nivel, row.id);
+    if (!it) return st.carregando && !st.estr ? '<div class="ger"><span class="ger-load">lendo status…</span></div>' : '';
+    const ligado = it.status === 'ACTIVE', mudavel = ['ACTIVE', 'PAUSED'].indexOf(it.status) >= 0;
+    const r = rotulo(nivel, it);
+    const sw = mudavel ? `<button type="button" class="ger-sw ${ligado ? 'on' : ''}" role="switch" aria-checked="${ligado}" data-ger="status" data-lv="${nivel}" data-id="${esc(row.id)}" title="${ligado ? 'Pausar' : 'Ativar'} ${NOME[nivel]}" aria-label="${ligado ? 'Pausar' : 'Ativar'} ${NOME[nivel]}"><i></i></button>` : '';
+    let orc = '';
+    if (nivel !== 'anuncio') {
+      if (it.orc_tipo) orc = `<button type="button" class="ger-orc" data-ger="orc" data-lv="${nivel}" data-id="${esc(row.id)}" title="Mudar orçamento">${brl(it.orc)}<small>${it.orc_tipo === 'total' ? ' total' : '/dia'}</small> <span aria-hidden="true">✎</span></button>`;
+      else if (nivel === 'campanha') orc = '<span class="ger-nota">orçamento nos conjuntos</span>';
+      else orc = '<span class="ger-nota">orçamento na campanha</span>';
+    }
+    return `<div class="ger" data-ger="wrap">${sw}<span class="badge ${r[1]} ger-st">${esc(r[0])}</span>${orc}</div>`;
+  }
+  function info() {
+    if (st.erro) return `<div class="ger-info bad" data-ger="wrap">Não consegui ler status e orçamento do Meta: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></div>`;
+    if (!st.estr) return st.carregando ? '<div class="ger-info">Lendo status e orçamentos no Meta…</div>' : '';
+    const min = Math.round((Date.now() - st.lidoEm) / 60000);
+    const erros = (st.estr.erros || []).length ? ' · ⚠ ' + esc(st.estr.erros.join(' · ')) : '';
+    return `<div class="ger-info" data-ger="wrap">${st.modo === 'live' ? '' : '<b>Exemplo:</b> pausar e mudar orçamento são simulados. '}Status e orçamento do Meta ${min < 1 ? 'agora há pouco' : 'há ' + min + ' min'} <button type="button" class="ger-link" data-ger="recarregar" ${st.carregando ? 'disabled' : ''}>${st.carregando ? 'lendo…' : '⟳ reler'}</button>${erros}</div>`;
+  }
+
+  // ---------- janela de confirmação ----------
+  function abrir(m) { st.modal = m; desenhaModal(); setTimeout(() => { const i = document.querySelector('#gerModal input'); if (i) { i.focus(); i.select(); } else { const b = document.querySelector('#gerModal [data-ger="ok"]'); if (b) b.focus(); } }, 30); }
+  function fechar() { st.modal = null; const el = document.getElementById('gerModal'); if (el) el.remove(); document.documentElement.classList.remove('ger-travado'); }
+  function desenhaModal() {
+    const m = st.modal; if (!m) return fechar();
+    let el = document.getElementById('gerModal');
+    if (!el) { el = document.createElement('div'); el.id = 'gerModal'; el.className = 'ger-modal'; document.body.appendChild(el); document.documentElement.classList.add('ger-travado'); }
+    const it = item(m.nivel, m.id) || {}, nome = esc(it.nome || m.nomeLinha || m.id);
+    let corpo = '';
+    if (m.tipo === 'status') {
+      const pausar = m.novo === 'PAUSED';
+      const efeito = pausar ? (m.nivel === 'campanha' ? 'Todos os conjuntos e anúncios dela param de rodar.' : m.nivel === 'conjunto' ? 'Todos os anúncios dele param de rodar.' : 'Só este anúncio para de rodar.')
+        : (m.nivel !== 'campanha' ? 'Ele só roda se ' + (m.nivel === 'conjunto' ? 'a campanha também estiver ativa.' : 'o conjunto e a campanha também estiverem ativos.') : 'Volta a gastar o orçamento a partir de agora (se os conjuntos e anúncios estiverem ativos).');
+      corpo = `<h3>${pausar ? '⏸ Pausar' : '▶️ Ativar'} ${NOME[m.nivel]}?</h3><p class="ger-nome">${nome}</p><p class="muted">${efeito}</p>`;
+    } else {
+      const min = minConta(it), ant = it.orc || 0;
+      corpo = `<h3>💰 Orçamento ${it.orc_tipo === 'total' ? 'total' : 'diário'} d${ART[m.nivel]} ${NOME[m.nivel]}</h3><p class="ger-nome">${nome}</p>
+        <p class="muted">Atual: <b>${brl(ant)}${it.orc_tipo === 'total' ? ' (total)' : '/dia'}</b>${min && it.orc_tipo === 'diario' ? ' · mínimo da conta: ' + brl(min) + '/dia' : ''}</p>
+        <label class="ger-campo">Novo valor (R$)<input id="gerValor" type="text" inputmode="decimal" autocomplete="off" value="${esc(m.valor)}" ${m.enviando ? 'disabled' : ''}></label>
+        <div id="gerPrev">${prevOrc(m, it)}</div>`;
+    }
+    const pode = m.tipo === 'status' || num(m.valor) > 0;
+    el.innerHTML = `<div class="ger-caixa" role="dialog" aria-modal="true" aria-labelledby="gerTit">${corpo.replace('<h3>', '<h3 id="gerTit">')}
+      ${m.erro ? `<div class="ger-erro">${esc(m.erro)}</div>` : ''}
+      ${st.modo === 'live' ? '' : '<p class="ct-fine">Modo exemplo: nada é enviado ao Meta.</p>'}
+      <div class="ger-botoes"><button type="button" class="btn ghost" data-ger="cancelar" ${m.enviando ? 'disabled' : ''}>Cancelar</button>
+      <button type="button" class="btn primary ${m.tipo === 'status' && m.novo === 'PAUSED' ? 'ger-pausar' : ''}" data-ger="ok" ${m.enviando || !pode ? 'disabled' : ''}>${m.enviando ? 'Enviando…' : m.tipo === 'status' ? (m.novo === 'PAUSED' ? 'Sim, pausar' : 'Sim, ativar') : 'Confirmar novo orçamento'}</button></div></div>`;
+  }
+  const minConta = it => { const c = st.estr && st.estr.contas && st.estr.contas[it.conta]; return c && c.orc_min_dia; };
+  function prevOrc(m, it) {
+    const v = num(m.valor), ant = it.orc || 0, dif = ant ? (v - ant) / ant : 0, min = minConta(it);
+    const alerta = v > 0 && ant && Math.abs(dif) >= 0.2 ? `<p class="ger-alerta">⚠ Mudança de ${dif > 0 ? '+' : ''}${Math.round(dif * 100)}%. Mudanças grandes no orçamento podem fazer o Meta voltar para a <b>fase de aprendizado</b>. O ideal é mudar até ~20% por vez.</p>` : '';
+    const baixo = v > 0 && it.orc_tipo === 'diario' && min && v < min ? `<p class="ger-alerta bad">O mínimo diário desta conta é ${brl(min)}. O Meta deve recusar.</p>` : '';
+    return (v > 0 && ant ? `<p class="muted">De ${brl(ant)} para <b>${brl(v)}</b>${it.orc_tipo === 'total' ? ' no total.' : ' por dia.'}</p>` : '') + alerta + baixo;
+  }
+  const num = s => { const v = Number(String(s == null ? '' : s).replace(/\s|R\$/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(v) ? v : 0; };
+  function toast(t, tipo) {
+    let el = document.getElementById('gerToast');
+    if (!el) { el = document.createElement('div'); el.id = 'gerToast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.className = 'ger-toast ' + (tipo || 'ok'); el.textContent = t; el.hidden = false;
+    clearTimeout(st.toastT); st.toastT = setTimeout(() => { el.hidden = true; }, 3500);
+  }
+  async function confirmar() {
+    const m = st.modal; if (!m || m.enviando) return;
+    const it = item(m.nivel, m.id); if (!it) return fechar();
+    m.enviando = true; m.erro = ''; desenhaModal();
+    try {
+      if (m.tipo === 'status') {
+        const j = await post('ger_status', { conta: it.conta, nivel: m.nivel, id: m.id, status: m.novo });
+        it.status = j.status || m.novo;
+        if (j.efetivo) { it.efetivo = j.efetivo; } else recalcula(st.estr, m.nivel, m.id);
+        if (st.modo === 'live' && m.nivel !== 'anuncio') recalculaFilhosAoVivo(m.nivel, m.id);
+        fechar(); redraw();
+        toast((NOME[m.nivel][0].toUpperCase() + NOME[m.nivel].slice(1)) + ' ' + (it.status === 'PAUSED' ? 'pausad' : 'ativad') + ART[m.nivel] + ' ✓');
+      } else {
+        const j = await post('ger_orcamento', { conta: it.conta, nivel: m.nivel, id: m.id, valor: m.valor });
+        it.orc = j.orc; if (j.orc_tipo) it.orc_tipo = j.orc_tipo;
+        fechar(); redraw();
+        toast('Orçamento atualizado: ' + brl(j.orc) + (it.orc_tipo === 'total' ? ' (total)' : '/dia') + ' ✓');
+      }
+    } catch (e) { m.enviando = false; m.erro = e.message; desenhaModal(); }
+  }
+  // ao vivo: pausar/ativar campanha ou conjunto muda o status efetivo dos filhos; mostra na hora e relê do Meta logo depois
+  function recalculaFilhosAoVivo(nivel, id) {
+    const e = st.estr, pausado = e[MAPA[nivel]][id].status === 'PAUSED', marca = nivel === 'campanha' ? 'CAMPAIGN_PAUSED' : 'ADSET_PAUSED';
+    const filhos = [];
+    if (nivel === 'campanha') Object.keys(e.conjuntos).forEach(k => { if (e.conjuntos[k].campanha === id) filhos.push(e.conjuntos[k]); });
+    Object.keys(e.anuncios).forEach(k => { const a = e.anuncios[k]; if ((nivel === 'campanha' && a.campanha === id) || (nivel === 'conjunto' && a.conjunto === id)) filhos.push(a); });
+    filhos.forEach(f => { if (f.status !== 'ACTIVE') return; if (pausado) f.efetivo = marca; else if (f.efetivo === marca) f.efetivo = 'ACTIVE'; });
+    setTimeout(() => carregar(true), 8000);
+  }
+
+  // ---------- eventos ----------
+  document.addEventListener('click', e => {
+    const t = e.target.closest ? e.target.closest('[data-ger]') : null; if (!t) return;
+    const ac = t.dataset.ger;
+    if (ac === 'wrap') return;
+    e.preventDefault();
+    if (ac === 'recarregar') { carregar(true); redraw(); return; }
+    if (ac === 'cancelar') { fechar(); return; }
+    if (ac === 'ok') { confirmar(); return; }
+    const it = item(t.dataset.lv, t.dataset.id); if (!it) return;
+    if (ac === 'status') abrir({ tipo: 'status', nivel: t.dataset.lv, id: t.dataset.id, novo: it.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' });
+    if (ac === 'orc') abrir({ tipo: 'orc', nivel: t.dataset.lv, id: t.dataset.id, valor: String(it.orc || '').replace('.', ',') });
+  });
+  document.addEventListener('click', e => { if (st.modal && !st.modal.enviando && e.target && e.target.id === 'gerModal') fechar(); });   // toque fora da caixa fecha
+  document.addEventListener('input', e => {
+    if (!st.modal || !e.target || e.target.id !== 'gerValor') return;
+    st.modal.valor = e.target.value;                             // não redesenha o campo (no iPhone o teclado fecharia): só a prévia e o botão
+    const pv = document.getElementById('gerPrev'), it = item(st.modal.nivel, st.modal.id);
+    if (pv && it) pv.innerHTML = prevOrc(st.modal, it);
+    const b = document.querySelector('#gerModal [data-ger="ok"]'); if (b) b.disabled = !(num(st.modal.valor) > 0);
+  });
+  document.addEventListener('keydown', e => {
+    if (!st.modal) return;
+    if (e.key === 'Escape' && !st.modal.enviando) fechar();
+    if (e.key === 'Enter' && e.target && e.target.id === 'gerValor') { e.preventDefault(); confirmar(); }
+  });
+  document.addEventListener('rhm:data', () => { if (st.estr && Date.now() - st.lidoEm > 60000) st.lidoEm = 0; });   // dados novos: relê status na próxima vez
+
+  window.GER = { ctrl, info, precisa, carregar, _st: st, _fechar: fechar };
+})();

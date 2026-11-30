@@ -418,7 +418,7 @@
       const so = x.id === '(sem origem)';
       const go = so ? 'Ver vendas →' : level === 'campanha' ? 'Ver conjuntos →' : level === 'conjunto' ? 'Ver anúncios →' : '';
       return `<tr class="${go ? 'click' : ''} ${so ? 'muted-row' : ''}" data-lv="${level}" data-id="${esc(x.id)}" data-camp="${esc(x.campId)}">
-        <td class="nm"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${go ? `<span class="go">${go}</span>` : ''}</td>
+        <td class="nm"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${so || !window.GER ? '' : window.GER.ctrl(level, x)}${go ? `<span class="go">${go}</span>` : ''}</td>
         ${tds(x, so)}</tr>`;
     }).join('');
     const foot = `<tr><td>Total</td>${tds(tot, false)}</tr>`;
@@ -429,12 +429,13 @@
       <div class="insight"><span>Pior resultado</span><b class="${cls(bw[bw.length - 1].lucro)}">${money(bw[bw.length - 1].lucro)}</b><small>${esc(bw[bw.length - 1].nome)}</small></div>
       <div class="insight"><span>No prejuízo</span><b>${bw.filter(x => x.lucro < 0).length} de ${bw.length}</b></div></div>` : '';
     const ico = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h3v16H5zM10.5 4h3v16h-3zM16 4h3v16h-3z" fill="currentColor"/></svg>';
+    if (window.GER) window.GER.precisa();                    // status e orçamento do Meta (pausar/ativar e mudar orçamento)
     const atalho = level === 'campanha' ? '<a href="#/subir" class="sb-atalho">🚀 <b>Subir campanhas</b><span>crie várias campanhas iguais, só mudando o criativo</span><i>›</i></a>' : '';
     return atalho + ins + `<div class="card tbl-card"><div class="tbl-head">
       <h3>${title}</h3><span class="hint">${hint}</span>
       <button type="button" class="met-btn ${S.metAberto ? 'on' : ''}" data-met="abrir" data-lv="${level}" aria-expanded="${S.metAberto ? 'true' : 'false'}" title="Métricas">${ico}<span>Métricas</span></button>
       ${S.metAberto ? metPainel(level, cfg) : ''}
-    </div>
+    </div>${window.GER ? window.GER.info() : ''}
       ${rows.length ? `<div class="tbl-wrap"><table><thead>${thead(level, cols, st)}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>` : '<div class="empty">Sem dados neste período/filtro.</div>'}</div>`;
   }
 
@@ -512,6 +513,7 @@
   window.addEventListener('hashchange', route);
   document.addEventListener('click', e => {
     const t = e.target;
+    if (t.closest('[data-ger]')) return;                     // botões de pausar/orçamento (js/gerenciar.js): não abrem a linha
     const pb = t.closest('#presetSeg button'); if (pb) { ui.preset = pb.dataset.p; if (ui.preset === 'custom' && !ui.ini) { const r = C.range('7d', hoje()); ui.ini = r.ini; ui.fim = r.fim; } saveUi(); chrome(); render(true); return; }
     const ma = t.closest('[data-ma]');
     if (ma) {
