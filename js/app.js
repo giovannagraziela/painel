@@ -25,7 +25,7 @@
 
   // ---------- estado ----------
   const ui = Object.assign({ preset: '7d', ini: '', fim: '', camp: '', adset: '' }, (() => { try { return JSON.parse(LS.get(K_UI)); } catch (e) { return {}; } })());
-  const S = { data: null, mode: 'demo', error: '', sort: {}, charts: [], route: 'visao', vendasFiltro: 'todas', vendasLimit: 40 };
+  const S = { data: null, mode: 'demo', error: '', sort: {}, charts: [], route: 'visao', vendasFiltro: 'todas', vendasLimit: 40, metAberto: false };
   const saveUi = () => LS.set(K_UI, JSON.stringify(ui));
 
   const ICON = {
@@ -321,30 +321,118 @@
       options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: Object.assign({}, tip, { callbacks: { label: c => ' Lucro: ' + money(c.parsed.x) } }) }, scales: { x: { ticks: { callback: v => moneyC(v) }, grid: { color: '#1a2238' } }, y: { grid: { display: false } } } } });
   }
 
-  const COLS_BASE = [{ k: 'gasto', t: 'Gasto' }, { k: 'vendas', t: 'Vendas' }, { k: 'comissao', t: 'Receita' }, { k: 'lucro', t: 'Lucro' }, { k: 'roas', t: 'ROAS' }, { k: 'cpa', t: 'CPA' }, { k: 'roi', t: 'ROI' }, { k: 'ctr', t: 'CTR', cls: 'xl-only' }, { k: 'estornos', t: 'Estornos' }];
+  const K_MET = 'rhm_metricas';
+  const METRICAS = [
+    { k: 'gasto', t: 'Gasto', fmt: 'money', dash: true },
+    { k: 'vendas', t: 'Vendas', fmt: 'num' },
+    { k: 'comissao', t: 'Receita', fmt: 'money' },
+    { k: 'lucro', t: 'Lucro', fmt: 'money', cls: x => cls(x.lucro) },
+    { k: 'roas', t: 'ROAS', fmt: 'ratio', cls: x => x.roas == null ? 'zero' : x.roas >= 1 ? 'pos' : 'neg' },
+    { k: 'roi', t: 'ROI', fmt: 'pct', cls: x => cls(x.roi) },
+    { k: 'cpa', t: 'CPA', fmt: 'money', dash: true },
+    { k: 'cpc', t: 'CPC', fmt: 'money', dash: true },
+    { k: 'cpm', t: 'CPM', fmt: 'money', dash: true },
+    { k: 'ctr', t: 'CTR', fmt: 'pct' },
+    { k: 'cliques', t: 'Cliques', fmt: 'num' },
+    { k: 'imp', t: 'Impressões', fmt: 'num' },
+    { k: 'ck', t: 'Checkouts', fmt: 'num' },
+    { k: 'taxa_checkout', t: 'Página → checkout', fmt: 'pct' },
+    { k: 'freq', t: 'Frequência', fmt: 'n2' },
+    { k: 'alc', t: 'Alcance', fmt: 'num' },
+    { k: 'lp', t: 'Views da página', fmt: 'num' },
+    { k: 'taxa_lp', t: 'Clique → página', fmt: 'pct' },
+    { k: 'taxa_compra', t: 'Checkout → venda', fmt: 'pct' },
+    { k: 'conv', t: 'Clique → venda', fmt: 'pct' },
+    { k: 'fat', t: 'Faturamento', fmt: 'money' },
+    { k: 'estornos', t: 'Estornos', fmt: 'num', cls: x => x.estornos ? 'neg' : 'zero' }
+  ];
+  const METRICAS_PADRAO = ['gasto', 'vendas', 'comissao', 'lucro', 'roas', 'cpa', 'roi', 'ctr', 'estornos'];
+  const MET_ALL = METRICAS.map(m => m.k);
+  const metBy = k => METRICAS.filter(m => m.k === k)[0];
+  function metSan(cfg) {
+    const ordem = [];
+    (cfg && cfg.ordem || []).forEach(k => { if (MET_ALL.indexOf(k) >= 0 && ordem.indexOf(k) < 0) ordem.push(k); });
+    MET_ALL.forEach(k => { if (ordem.indexOf(k) < 0) ordem.push(k); });
+    let vis = (cfg && cfg.vis || []).filter(k => ordem.indexOf(k) >= 0);
+    if (!vis.length) vis = METRICAS_PADRAO.slice();
+    return { vis: vis, ordem: ordem };
+  }
+  function metLer() { try { return JSON.parse(LS.get(K_MET) || '{}'); } catch (e) { return {}; } }
+  function metCfg(level) {
+    const raw = metLer();
+    if (raw.aba && raw.aba[level] && raw.aba[level].vis) return metSan(raw.aba[level]);
+    return metSan(raw);
+  }
+  function metEhAba(level) { const raw = metLer(); return !!(raw.aba && raw.aba[level] && raw.aba[level].vis); }
+  function metSalvar(level, cfg, soNestaAba) {
+    const raw = metLer(), next = metSan(cfg);
+    if (soNestaAba) { raw.aba = raw.aba || {}; raw.aba[level] = next; }
+    else {
+      raw.vis = next.vis; raw.ordem = next.ordem;
+      if (raw.aba) { delete raw.aba[level]; if (!Object.keys(raw.aba).length) delete raw.aba; }
+    }
+    LS.set(K_MET, JSON.stringify(raw));
+  }
+  function metFmt(m, x, so) {
+    if (so && m.dash) return '—';
+    const v = x[m.k];
+    if (m.fmt === 'money') return money(v);
+    if (m.fmt === 'ratio') return ratio(v);
+    if (m.fmt === 'pct') return pct(v);
+    if (m.fmt === 'n2') return v == null ? '—' : n2.format(v);
+    return num(v);
+  }
+  function metPainel(level, cfg) {
+    const soAba = metEhAba(level);
+    const rot = { campanha: 'Campanhas', conjunto: 'Conjuntos', anuncio: 'Anúncios' }[level] || 'esta aba';
+    const itens = cfg.ordem.map((k, i) => {
+      const m = metBy(k); if (!m) return '';
+      const on = cfg.vis.indexOf(k) >= 0;
+      return `<div class="met-item" data-k="${m.k}">
+        <label class="met-lab" data-met="vis" data-k="${m.k}"><input type="checkbox" ${on ? 'checked' : ''}>${esc(m.t)}</label>
+        <span class="met-move">
+          <button type="button" data-met="up" data-k="${m.k}" data-lv="${level}" ${i === 0 ? 'disabled' : ''} title="Subir" aria-label="Subir ${esc(m.t)}">▲</button>
+          <button type="button" data-met="down" data-k="${m.k}" data-lv="${level}" ${i === cfg.ordem.length - 1 ? 'disabled' : ''} title="Descer" aria-label="Descer ${esc(m.t)}">▼</button>
+        </span></div>`;
+    }).join('');
+    return `<div class="met-panel" id="metPanel" role="dialog" aria-label="Escolher métricas">
+      <div class="met-head"><b>Métricas da tabela</b><button type="button" class="met-x" data-met="fechar" aria-label="Fechar">✕</button></div>
+      <p class="met-hint">Marque o que aparece e use as setas para reordenar. Vale para Campanhas, Conjuntos e Anúncios, salvo se marcar “só nesta aba”.</p>
+      <div class="met-list">${itens}</div>
+      <label class="met-aba" data-met="aba" data-lv="${level}"><input type="checkbox" ${soAba ? 'checked' : ''}>Só nesta aba (${esc(rot)})</label>
+      <button type="button" class="btn ghost met-reset" data-met="padrao" data-lv="${level}">Restaurar padrão</button>
+    </div>`;
+  }
   function tabela(level, title, hint) {
     const r = rng(), f = flt(r); const rows = C.byLevel(f, level);
     rows.forEach(x => { if (x.id === '(sem origem)') x.__last = true; });
     const tot = C.totals(f);
-    const cols = [{ k: 'nome', t: { campanha: 'Campanha', conjunto: 'Conjunto', anuncio: 'Anúncio' }[level] }].concat(COLS_BASE);
+    const cfg = metCfg(level);
+    const metCols = cfg.ordem.map(metBy).filter(m => m && cfg.vis.indexOf(m.k) >= 0);
+    const cols = [{ k: 'nome', t: { campanha: 'Campanha', conjunto: 'Conjunto', anuncio: 'Anúncio' }[level] }].concat(metCols.map(m => ({ k: m.k, t: m.t })));
     const { rows: srt, st } = sortRows(level, rows, 'lucro');
     const sub = x => level === 'campanha' ? `ID ${esc(x.id)}` : level === 'conjunto' ? esc(x.camp) : esc(x.conj) + ' · ' + esc(x.camp);
+    const tds = (x, so) => metCols.map(m => `<td class="${m.cls ? m.cls(x) : ''}">${metFmt(m, x, so)}</td>`).join('');
     const body = srt.map(x => {
       const so = x.id === '(sem origem)';
       const go = so ? 'Ver vendas →' : level === 'campanha' ? 'Ver conjuntos →' : level === 'conjunto' ? 'Ver anúncios →' : '';
       return `<tr class="${go ? 'click' : ''} ${so ? 'muted-row' : ''}" data-lv="${level}" data-id="${esc(x.id)}" data-camp="${esc(x.campId)}">
         <td class="nm"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${go ? `<span class="go">${go}</span>` : ''}</td>
-        <td>${so ? '—' : money(x.gasto)}</td><td>${num(x.vendas)}</td><td>${money(x.comissao)}</td><td class="${cls(x.lucro)}">${money(x.lucro)}</td>
-        <td class="${x.roas == null ? 'zero' : x.roas >= 1 ? 'pos' : 'neg'}">${ratio(x.roas)}</td><td>${so ? '—' : money(x.cpa)}</td><td class="${cls(x.roi)}">${pct(x.roi)}</td><td class="xl-only">${pct(x.ctr)}</td><td class="${x.estornos ? 'neg' : 'zero'}">${num(x.estornos)}</td></tr>`;
+        ${tds(x, so)}</tr>`;
     }).join('');
-    const foot = `<tr><td>Total</td><td>${money(tot.gasto)}</td><td>${num(tot.vendas)}</td><td>${money(tot.comissao)}</td><td class="${cls(tot.lucro)}">${money(tot.lucro)}</td><td class="${tot.roas >= 1 ? 'pos' : 'neg'}">${ratio(tot.roas)}</td><td>${money(tot.cpa)}</td><td class="${cls(tot.roi)}">${pct(tot.roi)}</td><td class="xl-only">${pct(tot.ctr)}</td><td>${num(tot.estornos)}</td></tr>`;
+    const foot = `<tr><td>Total</td>${tds(tot, false)}</tr>`;
     const best = rows.filter(x => x.id !== '(sem origem)' && x.gasto > 0);
     const bw = best.slice().sort((a, b) => b.lucro - a.lucro);
     const ins = best.length ? `<div class="insights">
       <div class="insight"><span>Melhor lucro</span><b class="pos">${money(bw[0].lucro)}</b><small>${esc(bw[0].nome)}</small></div>
       <div class="insight"><span>Pior resultado</span><b class="${cls(bw[bw.length - 1].lucro)}">${money(bw[bw.length - 1].lucro)}</b><small>${esc(bw[bw.length - 1].nome)}</small></div>
       <div class="insight"><span>No prejuízo</span><b>${bw.filter(x => x.lucro < 0).length} de ${bw.length}</b></div></div>` : '';
-    return ins + `<div class="card tbl-card"><div class="tbl-head"><h3>${title}</h3><span class="hint">${hint}</span></div>
+    const ico = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h3v16H5zM10.5 4h3v16h-3zM16 4h3v16h-3z" fill="currentColor"/></svg>';
+    return ins + `<div class="card tbl-card"><div class="tbl-head">
+      <h3>${title}</h3><span class="hint">${hint}</span>
+      <button type="button" class="met-btn ${S.metAberto ? 'on' : ''}" data-met="abrir" data-lv="${level}" aria-expanded="${S.metAberto ? 'true' : 'false'}" title="Métricas">${ico}<span>Métricas</span></button>
+      ${S.metAberto ? metPainel(level, cfg) : ''}
+    </div>
       ${rows.length ? `<div class="tbl-wrap"><table><thead>${thead(level, cols, st)}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>` : '<div class="empty">Sem dados neste período/filtro.</div>'}</div>`;
   }
 
@@ -417,7 +505,7 @@
   }
 
   // ---------- eventos ----------
-  function route() { const h = (location.hash || '#/visao').replace('#/', ''); S.route = ROUTES.some(r => r[0] === h) ? h : 'visao'; window.scrollTo(0, 0); if (S.data) { chrome(); render(); } }
+  function route() { const h = (location.hash || '#/visao').replace('#/', ''); S.route = ROUTES.some(r => r[0] === h) ? h : 'visao'; S.metAberto = false; window.scrollTo(0, 0); if (S.data) { chrome(); render(); } }
   window.addEventListener('hashchange', route);
   document.addEventListener('click', e => {
     const t = e.target;
@@ -431,7 +519,23 @@
       location.hash = (nivel === 'anuncio' || nivel === 'conjunto') ? '#/anuncios' : '#/conjuntos';
       return;
     }
-        const xb = t.closest('#chips button'); if (xb) { if (xb.dataset.x === 'camp') { ui.camp = ''; ui.adset = ''; } else ui.adset = ''; saveUi(); chrome(); render(true); return; }
+        const met = t.closest('[data-met]');
+    if (met) {
+      const ac = met.dataset.met, lv = met.dataset.lv || (document.querySelector('[data-met="abrir"]') && document.querySelector('[data-met="abrir"]').dataset.lv) || 'campanha';
+      const cfg = metCfg(lv), soAba = metEhAba(lv);
+      if (ac === 'abrir') { S.metAberto = !S.metAberto; render(true); return; }
+      if (ac === 'fechar') { S.metAberto = false; render(true); return; }
+      if (ac === 'vis' || ac === 'aba') return;            // checkbox: o 'change' é que vale (o clique no label ainda não virou a caixa)
+      if (ac === 'up' || ac === 'down') {
+        const k = met.dataset.k, i = cfg.ordem.indexOf(k), j = ac === 'up' ? i - 1 : i + 1;
+        if (i < 0 || j < 0 || j >= cfg.ordem.length) return;
+        const tmp = cfg.ordem[i]; cfg.ordem[i] = cfg.ordem[j]; cfg.ordem[j] = tmp;
+        metSalvar(lv, cfg, soAba); render(true); return;
+      }
+      if (ac === 'padrao') { metSalvar(lv, { vis: METRICAS_PADRAO.slice(), ordem: MET_ALL.slice() }, soAba); render(true); return; }
+    }
+    if (S.metAberto && !t.closest('.met-panel') && !t.closest('[data-met="abrir"]')) { S.metAberto = false; render(true); }
+    const xb = t.closest('#chips button'); if (xb) { if (xb.dataset.x === 'camp') { ui.camp = ''; ui.adset = ''; } else ui.adset = ''; saveUi(); chrome(); render(true); return; }
     const th = t.closest('th[data-sk]'); if (th) { const k = th.dataset.sk, c = th.dataset.c, cur = S.sort[k]; S.sort[k] = cur && cur.col === c ? { col: c, dir: -cur.dir } : { col: c, dir: c === 'nome' || c === 'produto' || c === 'origem' ? 1 : -1 }; render(true); return; }
     const tr = t.closest('tr.click'); if (tr) {
       const lv = tr.dataset.lv, id = tr.dataset.id;
@@ -443,6 +547,18 @@
     const vf = t.closest('[data-vf]'); if (vf) { S.vendasFiltro = vf.dataset.vf; S.vendasLimit = 40; render(true); return; }
     if (t.closest('[data-more]')) { S.vendasLimit += 60; render(true); return; }
     if (t.id === 'lnkCfg') { e.preventDefault(); openCfg(); }
+  });
+  document.addEventListener('change', e => {
+    const met = e.target.closest('[data-met]'); if (!met) return;
+    const ac = met.dataset.met, lv = met.dataset.lv || (document.querySelector('[data-met="abrir"]') && document.querySelector('[data-met="abrir"]').dataset.lv) || 'campanha';
+    const cfg = metCfg(lv), soAba = metEhAba(lv);
+    if (ac === 'vis') {
+      const k = met.dataset.k, box = e.target, on = !!box.checked, vis = cfg.vis.filter(x => x !== k);
+      if (on) vis.push(k);
+      if (!vis.length) { box.checked = true; return; }
+      cfg.vis = vis; metSalvar(lv, cfg, soAba); render(true); return;
+    }
+    if (ac === 'aba') { metSalvar(lv, cfg, !!e.target.checked); render(true); }
   });
   $('#campSel').addEventListener('change', e => { ui.camp = e.target.value; ui.adset = ''; saveUi(); chrome(); render(true); });
   ['#dIni', '#dFim'].forEach(s => $(s).addEventListener('change', () => { if ($('#dIni').value && $('#dFim').value) { ui.ini = $('#dIni').value; ui.fim = $('#dFim').value; ui.preset = 'custom'; saveUi(); chrome(); render(true); } }));
