@@ -56,6 +56,7 @@
   async function demoPost(action, d) {
     await espera(450);
     if (action === 'ger_estrutura') return demoEstrutura();
+    if (action === 'ger_duplicar') return demoDuplicar(d);
     const it = st.estr && st.estr[MAPA[d.nivel]][d.id];
     if (!it) return { ok: false, erro: 'id', mensagem: 'Não achei esse item.' };
     if (action === 'ger_status') return { ok: true, id: d.id, nivel: d.nivel, status: d.status };
@@ -66,6 +67,17 @@
       return { ok: true, id: d.id, nivel: d.nivel, orc_tipo: it.orc_tipo, orc: Math.round(v * 100) / 100, antes: it.orc };
     }
     return { ok: false, erro: 'acao' };
+  }
+
+  function demoDuplicar(d) {
+    const e = st.estr, c = e && e.campanhas[d.id];
+    if (!c) return { ok: false, erro: 'id', mensagem: 'Não achei essa campanha.' };
+    let v = null;
+    if (String(d.orcamento || '').trim()) { v = num(d.orcamento); if (!(v > 0)) return { ok: false, erro: 'valor', mensagem: 'Digite um orçamento maior que zero (ou deixe em branco para manter o mesmo).' }; }
+    const novo = 'demo' + Date.now(), nome = String(d.nome || '').trim() || c.nome + ' - Cópia';
+    const conjs = Object.keys(e.conjuntos).filter(k => e.conjuntos[k].campanha === d.id), anuns = Object.keys(e.anuncios).filter(k => e.anuncios[k].campanha === d.id);
+    e.campanhas[novo] = Object.assign({}, c, { nome, status: d.ativa ? 'ACTIVE' : 'PAUSED', efetivo: d.ativa ? 'ACTIVE' : 'PAUSED', orc: v && c.orc_tipo ? v : c.orc });
+    return { ok: true, campaign_id: novo, nome, status: d.ativa ? 'ACTIVE' : 'PAUSED', conjuntos: conjs.length, anuncios: anuns.length, orcamento: v, orcamento_em: v ? (c.orc_tipo ? 'campanha' : 'conjuntos') : null, link: '' };
   }
 
   // status efetivo: o Meta só devolve de verdade ao vivo; no exemplo, deriva do status dos níveis de cima
@@ -112,7 +124,8 @@
       else if (nivel === 'campanha') orc = '<span class="ger-nota">orçamento nos conjuntos</span>';
       else orc = '<span class="ger-nota">orçamento na campanha</span>';
     }
-    return `<div class="ger" data-ger="wrap">${sw}<span class="badge ${r[1]} ger-st">${esc(r[0])}</span>${orc}</div>`;
+    const dup = nivel === 'campanha' ? `<button type="button" class="ger-dup" data-ger="dup" data-lv="campanha" data-id="${esc(row.id)}" title="Duplicar campanha (nasce pausada)" aria-label="Duplicar campanha">📋 Duplicar</button>` : '';
+    return `<div class="ger" data-ger="wrap">${sw}<span class="badge ${r[1]} ger-st">${esc(r[0])}</span>${orc}${dup}</div>`;
   }
   function info() {
     if (st.erro) return `<div class="ger-info bad" data-ger="wrap">Não consegui ler status e orçamento do Meta: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></div>`;
@@ -136,6 +149,23 @@
       const efeito = pausar ? (m.nivel === 'campanha' ? 'Todos os conjuntos e anúncios dela param de rodar.' : m.nivel === 'conjunto' ? 'Todos os anúncios dele param de rodar.' : 'Só este anúncio para de rodar.')
         : (m.nivel !== 'campanha' ? 'Ele só roda se ' + (m.nivel === 'conjunto' ? 'a campanha também estiver ativa.' : 'o conjunto e a campanha também estiverem ativos.') : 'Volta a gastar o orçamento a partir de agora (se os conjuntos e anúncios estiverem ativos).');
       corpo = `<h3>${pausar ? '⏸ Pausar' : '▶️ Ativar'} ${NOME[m.nivel]}?</h3><p class="ger-nome">${nome}</p><p class="muted">${efeito}</p>`;
+    } else if (m.tipo === 'dup') {
+      if (m.feito) {
+        const f = m.feito;
+        corpo = `<h3>✅ Cópia criada${f.status === 'PAUSED' ? ' (pausada)' : ' e ATIVA'}</h3><p class="ger-nome">${esc(f.nome)}</p>
+          <p class="muted">${f.conjuntos} conjunto(s) e ${f.anuncios} anúncio(s) copiados${f.orcamento ? ' · orçamento ' + brl(f.orcamento) + (f.orcamento_em === 'conjuntos' ? ' em cada conjunto' : ' na campanha') : ' · mesmo orçamento da original'}.</p>
+          ${f.status === 'PAUSED' ? '<p class="muted">Confira no Gerenciador de Anúncios e ative quando quiser (ou pelo botão aqui no painel, quando ela aparecer na tabela).</p>' : ''}
+          ${f.link ? `<p><a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Abrir no Gerenciador de Anúncios ↗</a></p>` : ''}
+          <p class="ct-fine">A campanha nova só aparece nas tabelas do painel depois que começar a gastar.</p>`;
+      } else {
+        corpo = `<h3>📋 Duplicar campanha</h3><p class="ger-nome">${nome}</p>
+          <p class="muted">Cria uma cópia com <b>todos os conjuntos e anúncios</b>. Ela nasce <b>pausada</b> para você conferir antes de gastar.</p>
+          <label class="ger-campo">Nome da cópia<input id="gerNome" type="text" autocomplete="off" maxlength="200" value="${esc(m.nome)}" ${m.enviando ? 'disabled' : ''}></label>
+          <label class="ger-campo">Novo orçamento ${it.orc_tipo === 'total' ? 'total' : 'diário'} (R$) <small class="muted">opcional</small><input id="gerValor" type="text" inputmode="decimal" autocomplete="off" placeholder="em branco = mesmo da original" value="${esc(m.valor)}" ${m.enviando ? 'disabled' : ''}></label>
+          <p class="ct-fine">${it.orc_tipo ? 'O orçamento vale para a campanha (atual: ' + brl(it.orc) + (it.orc_tipo === 'total' ? ' total' : '/dia') + ').' : 'O orçamento está nos conjuntos: o valor novo vale para <b>cada</b> conjunto copiado.'}</p>
+          <label class="ger-check"><input id="gerAtiva" type="checkbox" ${m.ativa ? 'checked' : ''} ${m.enviando ? 'disabled' : ''}> Criar já <b>ativa</b> (começa a gastar na hora)</label>
+          <div id="gerPrev">${prevDup(m)}</div>`;
+      }
     } else {
       const min = minConta(it), ant = it.orc || 0;
       corpo = `<h3>💰 Orçamento ${it.orc_tipo === 'total' ? 'total' : 'diário'} d${ART[m.nivel]} ${NOME[m.nivel]}</h3><p class="ger-nome">${nome}</p>
@@ -143,13 +173,18 @@
         <label class="ger-campo">Novo valor (R$)<input id="gerValor" type="text" inputmode="decimal" autocomplete="off" value="${esc(m.valor)}" ${m.enviando ? 'disabled' : ''}></label>
         <div id="gerPrev">${prevOrc(m, it)}</div>`;
     }
-    const pode = m.tipo === 'status' || num(m.valor) > 0;
+    const pode = m.tipo === 'status' || (m.tipo === 'dup' ? podeDup(m) : num(m.valor) > 0);
+    const rotOk = m.enviando ? (m.tipo === 'dup' ? 'Copiando… (pode levar 1 min)' : 'Enviando…') : m.tipo === 'status' ? (m.novo === 'PAUSED' ? 'Sim, pausar' : 'Sim, ativar') : m.tipo === 'dup' ? (m.ativa ? 'Duplicar e ativar' : 'Duplicar (pausada)') : 'Confirmar novo orçamento';
+    const botoes = m.tipo === 'dup' && m.feito ? '<button type="button" class="btn primary" data-ger="cancelar">Fechar</button>'
+      : `<button type="button" class="btn ghost" data-ger="cancelar" ${m.enviando ? 'disabled' : ''}>Cancelar</button><button type="button" class="btn primary ${m.tipo === 'status' && m.novo === 'PAUSED' ? 'ger-pausar' : ''}" data-ger="ok" ${m.enviando || !pode ? 'disabled' : ''}>${rotOk}</button>`;
     el.innerHTML = `<div class="ger-caixa" role="dialog" aria-modal="true" aria-labelledby="gerTit">${corpo.replace('<h3>', '<h3 id="gerTit">')}
       ${m.erro ? `<div class="ger-erro">${esc(m.erro)}</div>` : ''}
       ${st.modo === 'live' ? '' : '<p class="ct-fine">Modo exemplo: nada é enviado ao Meta.</p>'}
-      <div class="ger-botoes"><button type="button" class="btn ghost" data-ger="cancelar" ${m.enviando ? 'disabled' : ''}>Cancelar</button>
-      <button type="button" class="btn primary ${m.tipo === 'status' && m.novo === 'PAUSED' ? 'ger-pausar' : ''}" data-ger="ok" ${m.enviando || !pode ? 'disabled' : ''}>${m.enviando ? 'Enviando…' : m.tipo === 'status' ? (m.novo === 'PAUSED' ? 'Sim, pausar' : 'Sim, ativar') : 'Confirmar novo orçamento'}</button></div></div>`;
+      <div class="ger-botoes">${botoes}</div></div>`;
   }
+  const podeDup = m => !!String(m.nome || '').trim() && (!String(m.valor || '').trim() || num(m.valor) > 0);
+  const prevDup = m => (String(m.valor || '').trim() && !(num(m.valor) > 0) ? '<p class="ger-alerta bad">Valor inválido. Deixe em branco para manter o orçamento.</p>' : '')
+    + (m.ativa ? '<p class="ger-alerta">⚠ A cópia vai começar a gastar assim que for criada.</p>' : '');
   const minConta = it => { const c = st.estr && st.estr.contas && st.estr.contas[it.conta]; return c && c.orc_min_dia; };
   function prevOrc(m, it) {
     const v = num(m.valor), ant = it.orc || 0, dif = ant ? (v - ant) / ant : 0, min = minConta(it);
@@ -169,6 +204,13 @@
     const it = item(m.nivel, m.id); if (!it) return fechar();
     m.enviando = true; m.erro = ''; desenhaModal();
     try {
+      if (m.tipo === 'dup') {
+        const j = await post('ger_duplicar', { conta: it.conta, id: m.id, nome: String(m.nome || '').trim(), orcamento: String(m.valor || '').trim(), ativa: !!m.ativa });
+        m.enviando = false; m.feito = j; desenhaModal();
+        toast('Campanha duplicada ✓');
+        if (st.modo === 'live') setTimeout(() => carregar(true), 4000);
+        return;
+      }
       if (m.tipo === 'status') {
         const j = await post('ger_status', { conta: it.conta, nivel: m.nivel, id: m.id, status: m.novo });
         it.status = j.status || m.novo;
@@ -205,11 +247,20 @@
     if (ac === 'ok') { confirmar(); return; }
     const it = item(t.dataset.lv, t.dataset.id); if (!it) return;
     if (ac === 'status') abrir({ tipo: 'status', nivel: t.dataset.lv, id: t.dataset.id, novo: it.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' });
+    if (ac === 'dup') abrir({ tipo: 'dup', nivel: 'campanha', id: t.dataset.id, nome: (it.nome || 'Campanha') + ' - Cópia', valor: '', ativa: false });
     if (ac === 'orc') abrir({ tipo: 'orc', nivel: t.dataset.lv, id: t.dataset.id, valor: String(it.orc || '').replace('.', ',') });
   });
   document.addEventListener('click', e => { if (st.modal && !st.modal.enviando && e.target && e.target.id === 'gerModal') fechar(); });   // toque fora da caixa fecha
   document.addEventListener('input', e => {
-    if (!st.modal || !e.target || e.target.id !== 'gerValor') return;
+    if (!st.modal || !e.target) return;
+    if (st.modal.tipo === 'dup' && ['gerNome', 'gerValor', 'gerAtiva'].indexOf(e.target.id) >= 0) {
+      const m = st.modal;
+      if (e.target.id === 'gerNome') m.nome = e.target.value; else if (e.target.id === 'gerValor') m.valor = e.target.value; else m.ativa = e.target.checked;
+      const pv = document.getElementById('gerPrev'); if (pv) pv.innerHTML = prevDup(m);
+      const b = document.querySelector('#gerModal [data-ger="ok"]'); if (b) { b.disabled = !podeDup(m); b.textContent = m.ativa ? 'Duplicar e ativar' : 'Duplicar (pausada)'; }
+      return;
+    }
+    if (e.target.id !== 'gerValor') return;
     st.modal.valor = e.target.value;                             // não redesenha o campo (no iPhone o teclado fecharia): só a prévia e o botão
     const pv = document.getElementById('gerPrev'), it = item(st.modal.nivel, st.modal.id);
     if (pv && it) pv.innerHTML = prevOrc(st.modal, it);
@@ -218,9 +269,9 @@
   document.addEventListener('keydown', e => {
     if (!st.modal) return;
     if (e.key === 'Escape' && !st.modal.enviando) fechar();
-    if (e.key === 'Enter' && e.target && e.target.id === 'gerValor') { e.preventDefault(); confirmar(); }
+    if (e.key === 'Enter' && e.target && (e.target.id === 'gerValor' || e.target.id === 'gerNome')) { e.preventDefault(); if (st.modal.tipo !== 'dup' || podeDup(st.modal)) confirmar(); }
   });
   document.addEventListener('rhm:data', () => { if (st.estr && Date.now() - st.lidoEm > 60000) st.lidoEm = 0; });   // dados novos: relê status na próxima vez
 
-  window.GER = { ctrl, info, precisa, carregar, _st: st, _fechar: fechar };
+  window.GER = { ctrl, info, precisa, carregar, item, thumb: id => { const a = item('anuncio', id); return (a && a.thumb) || ''; }, _st: st, _fechar: fechar };
 })();

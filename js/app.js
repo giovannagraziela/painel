@@ -38,9 +38,11 @@
     ajustes: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/></svg>',
     ia: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.9L19 10l-5.1 2.1L12 17l-1.9-4.9L5 10l5.1-2.1z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
     subir: '<svg viewBox="0 0 24 24"><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
+    criativos: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
+    automacao: '<svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg>',
     atencao: '<svg viewBox="0 0 24 24"><path d="M12 3.6L2.6 20.2h18.8L12 3.6z"/><path d="M12 10v5.2"/><path d="M12 17.4v.6"/></svg>'
   };
-  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['atencao', 'Atenção', 'Atenção'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['subir', 'Subir campanhas', 'Subir', true], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // último com true = só no menu lateral (no celular abre pela engrenagem)
+  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['atencao', 'Atenção', 'Atenção'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['criativos', 'Ranking de criativos', 'Criativos', true], ['automacao', 'Automação e alertas', 'Automação', true], ['subir', 'Subir campanhas', 'Subir', true], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // último com true = só no menu lateral (no celular abre pela engrenagem)
 
   // ---------- dados ----------
   function endpoint() { return LS.get(K_END) || CFG.endpoint || ''; }
@@ -156,7 +158,7 @@
     $('#nav').innerHTML = ROUTES.map(r => linkNav(r, r[1])).join('');
     $('#tabbar').innerHTML = ROUTES.filter(r => !r[3]).map(r => linkNav(r, r[2])).join('');
     $('#pageTitle').textContent = (ROUTES.find(r => r[0] === S.route) || ROUTES[0])[1];
-    $('#filters').hidden = $('#chips').hidden = S.route === 'ia' || S.route === 'ajustes' || S.route === 'subir';        // filtros de período não se aplicam à análise
+    $('#filters').hidden = $('#chips').hidden = S.route === 'ia' || S.route === 'ajustes' || S.route === 'subir' || S.route === 'automacao';        // filtros de período não se aplicam à análise
   }
 
   // ---------- componentes ----------
@@ -302,7 +304,8 @@
     // últimas vendas
     const last = f.vendas.slice().sort((a, b) => b.aprovada_em.localeCompare(a.aprovada_em)).slice(0, 6);
     const lastHtml = last.length ? last.map(v => `<div class="sm-row"><div class="nm"><b>${esc(v.produto)}</b><small>${dm(v.dia)} ${v.aprovada_em.slice(11)} · ${esc(v.anuncio || 'sem origem')}</small></div><div class="vl ${v.valida < 0 ? 'neg' : 'pos'}">${v.valida < 0 ? '−' : '+'}${money(v.comissao)}</div></div>`).join('') : '<div class="empty">Sem vendas.</div>';
-    return ucHtml() + hojeHtml + kpis + maFaixa() + `<div class="grid two"><div class="card"><h3>Receita × Gasto por dia <span class="sub">linha = lucro</span></h3><div class="chart-wrap"><canvas id="chDia"></canvas></div></div>
+    const extra = window.RESUMO ? window.RESUMO.html() : '';             // meta do dia + comparar períodos (js/resumo.js)
+    return ucHtml() + hojeHtml + extra + kpis + maFaixa() + `<div class="grid two"><div class="card"><h3>Receita × Gasto por dia <span class="sub">linha = lucro</span></h3><div class="chart-wrap"><canvas id="chDia"></canvas></div></div>
       <div class="card"><h3>Top 3 anúncios <span class="sub">por lucro</span></h3><div class="top3">${top}</div></div></div>
       <div class="grid two eq"><div class="card"><h3>Lucro por campanha</h3><div class="chart-wrap sm"><canvas id="chCamp"></canvas></div></div>
       <div class="card"><h3>Últimas vendas <span class="sub"><a href="#/vendas" style="color:var(--acc);text-decoration:none">ver todas →</a></span></h3><div class="sales-mini">${lastHtml}</div></div></div>`;
@@ -430,7 +433,8 @@
       <div class="insight"><span>No prejuízo</span><b>${bw.filter(x => x.lucro < 0).length} de ${bw.length}</b></div></div>` : '';
     const ico = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h3v16H5zM10.5 4h3v16h-3zM16 4h3v16h-3z" fill="currentColor"/></svg>';
     if (window.GER) window.GER.precisa();                    // status e orçamento do Meta (pausar/ativar e mudar orçamento)
-    const atalho = level === 'campanha' ? '<a href="#/subir" class="sb-atalho">🚀 <b>Subir campanhas</b><span>crie várias campanhas iguais, só mudando o criativo</span><i>›</i></a>' : '';
+    const atalho = level === 'campanha' ? '<a href="#/subir" class="sb-atalho">🚀 <b>Subir campanhas</b><span>crie várias campanhas iguais, só mudando o criativo</span><i>›</i></a>'
+      : level === 'anuncio' ? '<a href="#/criativos" class="sb-atalho">🏆 <b>Ranking de criativos</b><span>quais criativos vendem mais, com miniatura e alerta de fadiga</span><i>›</i></a>' : '';
     return atalho + ins + `<div class="card tbl-card"><div class="tbl-head">
       <h3>${title}</h3><span class="hint">${hint}</span>
       <button type="button" class="met-btn ${S.metAberto ? 'on' : ''}" data-met="abrir" data-lv="${level}" aria-expanded="${S.metAberto ? 'true' : 'false'}" title="Métricas">${ico}<span>Métricas</span></button>
@@ -477,8 +481,9 @@
     const heat = '<div class="heat"><div class="hrow hh"><span></span>' + Array.from({ length: 24 }, (_, h) => `<i>${h % 3 === 0 ? h : ''}</i>`).join('') + '</div>' +
       [1, 2, 3, 4, 5, 6, 0].map(d => `<div class="hrow"><span>${DOW[d]}</span>${grid[d].map((n, h) => `<i class="cell" title="${DOW[d]} ${h}h: ${n} venda(s)" style="background:${n ? `rgba(124,131,255,${.22 + .78 * n / mx})` : 'rgba(255,255,255,.035)'}">${n || ''}</i>`).join('')}</div>`).join('') + '</div>';
     return `<div class="insights"><div class="insight"><span>Melhor horário</span><b>${bh.vendas ? bh.hora + 'h · ' + bh.vendas + ' vendas' : '—'}</b></div>
-      <div class="insight"><span>Melhor dia da semana</span><b>${bd.vendas ? DOW[bd.dow] + ' · ' + bd.vendas + ' vendas' : '—'}</b></div></div>
-      <div class="grid two eq"><div class="card"><h3>Vendas por hora do dia</h3><div class="chart-wrap sm"><canvas id="chHora"></canvas></div></div>
+      <div class="insight"><span>Melhor dia da semana</span><b>${bd.vendas ? DOW[bd.dow] + ' · ' + bd.vendas + ' vendas' : '—'}</b></div>
+      <div class="insight"><span>Top 3 horários</span><b>${hrs.filter(x => x.vendas).sort((a, b) => b.vendas - a.vendas || b.comissao - a.comissao).slice(0, 3).map(x => x.hora + 'h').join(' · ') || '—'}</b><small>horário de Brasília</small></div></div>
+      <div class="grid two eq"><div class="card"><h3>Horários que mais vendem <span class="sub">horário de Brasília</span></h3><div class="chart-wrap sm"><canvas id="chHora"></canvas></div></div>
       <div class="card"><h3>Vendas por dia da semana</h3><div class="chart-wrap sm"><canvas id="chSem"></canvas></div></div></div>
       <div class="card"><h3>Mapa de calor <span class="sub">vendas por dia × hora</span></h3><div class="tbl-wrap">${heat}</div></div>`;
   }
@@ -499,12 +504,14 @@
     let html = '';
     if (S.error) html += `<div class="card" style="border-color:rgba(255,93,115,.5)"><b class="neg">Não foi possível carregar os dados ao vivo.</b><div class="muted" style="margin-top:4px">${esc(S.error)} Mostrando dados de exemplo por enquanto. <a href="#" id="lnkCfg" style="color:var(--acc)">Abrir configuração</a></div></div>`;
     const R = S.route;
-    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'subir' ? (window.SUBIR ? window.SUBIR.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'atencao' ? pAtencao() : R === 'vendas' ? pVendas() : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
+    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'subir' ? (window.SUBIR ? window.SUBIR.html() : '') : R === 'automacao' ? (window.AUTO ? window.AUTO.html() : '') : R === 'criativos' ? (window.CRIATIVOS ? window.CRIATIVOS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'atencao' ? pAtencao() : R === 'vendas' ? pVendas() : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
     v.innerHTML = html;
     if (R === 'visao') chVisao(); if (R === 'horarios') chHorarios();
     if (R === 'ia' && window.IA) window.IA.mount();
     if (R === 'ajustes' && window.CONTAS) window.CONTAS.mount();
     if (R === 'subir' && window.SUBIR) window.SUBIR.mount();
+    if (R === 'automacao' && window.AUTO) window.AUTO.mount();
+    if (R === 'criativos' && window.CRIATIVOS) window.CRIATIVOS.mount();
     if (keepScroll) window.scrollTo(0, y);
   }
 
@@ -577,6 +584,7 @@
   $('#dlgCancel').addEventListener('click', closeCfg);
   $('#lnkAjustes').addEventListener('click', e => { e.preventDefault(); closeCfg(); location.hash = '#/ajustes'; });
   $('#lnkSubir').addEventListener('click', e => { e.preventDefault(); closeCfg(); location.hash = '#/subir'; });
+  ['#lnkAuto', '#lnkCriativos'].forEach(s => { const el = $(s); if (el) el.addEventListener('click', e => { e.preventDefault(); closeCfg(); location.hash = el.getAttribute('href'); }); });
   $('#dlgDemo').addEventListener('click', () => { LS.del(K_END); LS.del(K_KEY); closeCfg(); carregar(); });
   $('#dlgConnect').addEventListener('click', async () => {
     const ep = $('#inEndpoint').value.trim() || CFG.endpoint || '', key = $('#inKey').value.trim();
@@ -588,9 +596,10 @@
   });
 
   // ponte para js/pwa.js
-  window.RHM = { data: () => S.data, endpoint, key: () => LS.get(K_KEY), cfg: CFG, route: () => S.route, render: () => { if (S.data) render(true); } };
+  window.RHM = { data: () => S.data, endpoint, key: () => LS.get(K_KEY), cfg: CFG, route: () => S.route, render: () => { if (S.data) render(true); },
+    periodo: () => rng(), filtrado: (extra) => flt(rng(), extra), filtrar: (r, extra) => flt(r, extra), hoje: () => hoje(), live: () => isLive() };
 
   // início
   chartDefaults(); route(); carregar();
-  if (CFG.atualizarACadaMin > 0) setInterval(() => { if (isLive() && !document.hidden && S.route !== 'subir') carregar(true); }, CFG.atualizarACadaMin * 60000);
+  if (CFG.atualizarACadaMin > 0) setInterval(() => { if (isLive() && !document.hidden && S.route !== 'subir' && S.route !== 'automacao') carregar(true); }, CFG.atualizarACadaMin * 60000);
 })();
