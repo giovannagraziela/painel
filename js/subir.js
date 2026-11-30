@@ -19,7 +19,7 @@
     ['SUBSCRIBE', 'Assinar'], ['CONTACT_US', 'Fale conosco'], ['DOWNLOAD', 'Baixar'], ['APPLY_NOW', 'Inscreva-se'], ['WATCH_MORE', 'Assistir mais'], ['SEE_MORE', 'Ver mais']];
   const POS = [['fb_feed', 'Facebook — Feed'], ['fb_story', 'Facebook — Stories'], ['fb_reels', 'Facebook — Reels'], ['fb_marketplace', 'Facebook — Marketplace'], ['fb_video_feeds', 'Facebook — Feed de vídeos'],
     ['fb_search', 'Facebook — Resultados de busca'], ['ig_feed', 'Instagram — Feed'], ['ig_story', 'Instagram — Stories'], ['ig_reels', 'Instagram — Reels'], ['ig_explore', 'Instagram — Explorar'],
-    ['ig_explore_home', 'Instagram — Página inicial do Explorar'], ['ig_profile_feed', 'Instagram — Feed do perfil'], ['an_classic', 'Audience Network'], ['msg_story', 'Messenger — Stories']];
+    ['ig_explore_home', 'Instagram — Página inicial do Explorar'], ['ig_profile_feed', 'Instagram — Feed do perfil'], ['an_classic', 'Audience Network'], ['msg_story', 'Messenger — Stories'], ['wa_status', 'WhatsApp — Status']];
   const POS_PADRAO = ['fb_feed', 'fb_story', 'fb_reels', 'ig_feed', 'ig_story', 'ig_reels'];
 
   // data/hora de Brasília
@@ -33,7 +33,7 @@
 
   function cfgPadrao() {
     const a = agoraSp();
-    return { conta: '', page_id: '', ig_id: '', pixel_id: '', orc_tipo: 'conjunto', orcamento: '', prefixo: '',
+    return { conta: '', page_id: '', ig_id: '', pixel_id: '', orc_tipo: 'conjunto', orcamento: '', prefixo: '', prefixo_conjunto: '', prefixo_anuncio: '', multi_anunciantes: false,
       publico: { modo: 'advantage', paises: ['BR'], idade_min: 18, idade_max: 65, genero: 'todos', interesses: [], usar_bruto: false, bruto: null },
       posicionamentos: { modo: 'auto', lista: POS_PADRAO.slice() },
       texto: '', titulo: '', descricao: '', cta: 'SHOP_NOW', url: 'https://agulhaepano.com.br/natal', url_tags: URL_TAGS_PADRAO,
@@ -68,7 +68,7 @@
       instagram: [{ id: '178414000000001', nome: '@agulhaepano', page_id: '104882231000001' }],
       pixels: [{ id: '1234567890123456', nome: 'Agulha e Pano' }],
       campanhas: [{ id: '120210000000001', nome: '[NATAL] Vídeo 03 — Árvore de feltro', status: 'ACTIVE' }, { id: '120210000000002', nome: '[NATAL] Imagem 01 — Kit completo', status: 'ACTIVE' }, { id: '120210000000003', nome: '[NATAL] Carrossel antigo', status: 'PAUSED' }], avisos: [] },
-    copia: { ok: true, nome: '[NATAL] Vídeo 03 — Árvore de feltro', avisos: [], cfg: { page_id: '104882231000001', ig_id: '178414000000001', pixel_id: '1234567890123456', orc_tipo: 'conjunto', orcamento: 30,
+    copia: { ok: true, nome: '[NATAL] Vídeo 03 — Árvore de feltro', avisos: [], cfg: { page_id: '104882231000001', ig_id: '178414000000001', pixel_id: '1234567890123456', orc_tipo: 'conjunto', multi_anunciantes: false, orcamento: 30,
       publico: { modo: 'advantage', paises: ['BR'], idade_min: 25, idade_max: 65, genero: 'm', interesses: [{ id: '6003107902433', name: 'Artesanato' }, { id: '6003384912200', name: 'Costura' }], usar_bruto: false },
       posicionamentos: { modo: 'auto', lista: [] }, texto: '🎄 Aprenda a fazer enfeites de Natal em feltro e costura criativa, mesmo que você nunca tenha costurado.\n\nAulas passo a passo, moldes prontos e acesso imediato.', titulo: 'Curso Natalino — Agulha e Pano', descricao: 'Moldes + aulas gravadas', cta: 'SHOP_NOW', url: 'https://agulhaepano.com.br/natal', url_tags: URL_TAGS_PADRAO } },
     interesses: [{ id: '6003107902433', name: 'Artesanato', publico_min: 180000000, publico_max: 212000000, caminho: 'Interesses › Hobbies e atividades' }, { id: '6003384912200', name: 'Costura', publico_min: 61000000, publico_max: 72000000, caminho: 'Interesses › Hobbies e atividades' },
@@ -136,6 +136,8 @@
     try {
       const j = await postOk('subir_conta', { conta });
       st.contas[conta] = j;
+      const ci = ((st.inicio || {}).contas || []).find(a => a.id === conta);     // o nome da conta veio agora: mostra no seletor
+      if (ci && !ci.nome && j.conta && j.conta.nome && j.conta.nome !== conta) ci.nome = j.conta.nome;
       const c = st.cfg;
       if (c.conta === conta) {
         if (!j.paginas.some(p => p.id === c.page_id)) c.page_id = j.paginas.length ? j.paginas[0].id : '';
@@ -222,20 +224,22 @@
       if (tipo === 'imagem' && f.size > MAX_IMG) return rec.push(f.name + ': imagem acima de 20 MB');
       if (tipo === 'video' && f.size > MAX_VID) return rec.push(f.name + ': vídeo acima de 1 GB');
       if (st.itens.length >= 50) return rec.push(f.name + ': máximo de 50 por envio');
-      st.itens.push({ id: 'i' + (++st.seq) + Date.now(), file: f, nome: nomeDoArquivo(f.name), tipo, tamanho: f.size, url: URL.createObjectURL(f), estado: 'fila', progresso: 0 });
+      st.itens.push({ id: 'i' + (++st.seq) + Date.now(), file: f, nome: nomeDoArquivo(f.name), nome_conjunto: nomeDoArquivo(f.name), nome_anuncio: nomeDoArquivo(f.name), tipo, tamanho: f.size, url: URL.createObjectURL(f), estado: 'fila', progresso: 0 });
     });
     st.revisao = false;
     msg(rec.length ? 'Não adicionei: ' + rec.join('; ') + '.' : '', rec.length ? 'warn' : '');
     redraw();
   }
   function removerItem(id) { const i = st.itens.findIndex(x => x.id === id); if (i >= 0) { try { URL.revokeObjectURL(st.itens[i].url); } catch (e) {} st.itens.splice(i, 1); } st.revisao = false; redraw(); }
-  const nomeFinal = it => ((st.cfg.prefixo || '') + it.nome).trim().slice(0, 200);
+  // nomes por nível: campanha (prefixo), conjunto (prefixo_conjunto) e anúncio (prefixo_anuncio)
+  const NIVEIS = [['campanha', 'nome', 'prefixo', 'Campanha'], ['conjunto', 'nome_conjunto', 'prefixo_conjunto', 'Conjunto'], ['anuncio', 'nome_anuncio', 'prefixo_anuncio', 'Anúncio']];
+  const nomeFinal = (it, nivel) => { const n = NIVEIS.find(x => x[0] === (nivel || 'campanha')); return ((st.cfg[n[2]] || '') + (it[n[1]] || '')).trim().slice(0, 200); };
 
   // ---------- validação + configuração para o servidor ----------
   function cfgEnvio() {
     const c = st.cfg;
     const o = { page_id: c.page_id, ig_id: c.ig_id, pixel_id: c.pixel_id, orc_tipo: c.orc_tipo, orcamento: c.orcamento, publico: c.publico, posicionamentos: c.posicionamentos,
-      texto: c.texto, titulo: c.titulo, descricao: c.descricao, cta: c.cta, url: c.url.trim(), url_tags: c.url_tags.trim(), pausado: !!c.pausado, inicio: '', fim: '' };
+      texto: c.texto, titulo: c.titulo, descricao: c.descricao, cta: c.cta, url: c.url.trim(), url_tags: c.url_tags.trim(), pausado: !!c.pausado, multi_anunciantes: !!c.multi_anunciantes, inicio: '', fim: '' };
     if (c.quando === 'programar') o.inicio = c.inicio_dia + 'T' + c.inicio_hora;
     if (c.tem_fim) o.fim = c.fim_dia + 'T' + c.fim_hora;
     return o;
@@ -256,7 +260,7 @@
     if (c.tem_fim && !(msSp(c.fim_dia, c.fim_hora) >= ini + 24 * 3600e3)) e.push('O término precisa ser pelo menos 24 horas depois do início.');
     const pend = st.itens.filter(i => i.estado !== 'ok');
     if (!pend.length) e.push(st.itens.length ? 'Todos os criativos já foram criados. Adicione novos arquivos.' : 'Adicione pelo menos um criativo (imagem ou vídeo).');
-    if (pend.some(i => !nomeFinal(i))) e.push('Todo criativo precisa de um nome.');
+    if (pend.some(i => NIVEIS.some(n => !nomeFinal(i, n[0])))) e.push('Todo criativo precisa de nome de campanha, conjunto e anúncio.');
     return e;
   }
 
@@ -316,7 +320,7 @@
         if (it.tipo === 'imagem' && !it.image_hash) await enviarImagem(it);
         if (it.tipo === 'video' && !it.thumb_url) await enviarVideo(it);
         it.estado = 'criando'; atualizarItem(it);
-        const r = await post('subir_criar', { conta, lote: st.lote, idx: i, cfg, item: { tipo: it.tipo, nome: nomeFinal(it), image_hash: it.image_hash, video_id: it.video_id, thumb_url: it.thumb_url } });
+        const r = await post('subir_criar', { conta, lote: st.lote, idx: i, cfg, item: { tipo: it.tipo, nome: nomeFinal(it, 'campanha'), nome_conjunto: nomeFinal(it, 'conjunto'), nome_anuncio: nomeFinal(it, 'anuncio'), image_hash: it.image_hash, video_id: it.video_id, thumb_url: it.thumb_url } });
         it.res = r;
         if (r && r.ok) it.estado = 'ok';
         else { it.estado = 'erro'; it.erro = erroTxt(r) + (r && r.etapa ? ' — etapa: ' + ({ campanha: 'campanha', conjunto: 'conjunto', criativo: 'criativo', anuncio: 'anúncio' }[r.etapa] || r.etapa) + (r.desfeito ? ' (a campanha incompleta foi apagada)' : '') : ''); }
@@ -362,7 +366,8 @@
     const carregando = st.carregandoConta === c.conta;
     const igs = cd ? cd.instagram : [];
     return `<div class="card"><h3>1. Conta e identidade</h3><div class="ct-form sb-form">
-      <label>Conta de anúncio<select data-sb-in="conta" ${travado()}>${contas.length > 1 ? opt('', 'Escolha…', !c.conta) : ''}${contas.map(a => opt(a.id, (a.nome || a.id) + ' · ' + a.id.replace('act_', '') + (a.ativa ? '' : ' (inativa)'), a.id === c.conta)).join('')}</select></label>
+      <label>Conta de anúncio<select data-sb-in="conta" ${travado()}>${contas.length > 1 ? opt('', 'Escolha…', !c.conta) : ''}${contas.map(a => opt(a.id, (a.nome || 'Conta ' + a.id.replace('act_', '')) + (a.ativa ? '' : ' (inativa)'), a.id === c.conta)).join('')}</select></label>
+      ${c.conta ? '<small class="muted sb-idconta">ID da conta: ' + esc(c.conta.replace('act_', '')) + '</small>' : ''}
       ${carregando ? '<div class="muted"><span class="spin-dot"></span> Lendo Páginas, Instagram, pixels e campanhas da conta…</div>' : ''}
       ${cd ? `<div class="sb-2">
         <label>Página do Facebook<select data-sb-in="page_id" ${travado()}>${cd.paginas.length ? '' : opt('', 'nenhuma Página encontrada', true)}${cd.paginas.map(p => opt(p.id, p.nome, p.id === c.page_id)).join('')}</select></label>
@@ -414,7 +419,8 @@
     const ps = st.cfg.posicionamentos, man = ps.modo === 'manual';
     return `<div class="card"><h3>4. Posicionamentos</h3><div class="ct-form sb-form">
       ${rad('pos_modo', 'auto', !man, 'Advantage+ posicionamentos (recomendado)', 'o Meta escolhe onde mostrar')}${rad('pos_modo', 'manual', man, 'Manual', 'você escolhe')}
-      ${man ? `<div class="ct-checks">${POS.map(x => chk('data-sb-pos="' + x[0] + '" ' + travado(), ps.lista.includes(x[0]), esc(x[1]))).join('')}</div>` : ''}
+      ${man ? `<div class="ct-checks">${POS.map(x => chk('data-sb-pos="' + x[0] + '" ' + travado(), ps.lista.includes(x[0]), esc(x[1]))).join('')}</div>
+        ${ps.lista.includes('wa_status') ? '<p class="ct-fine">📱 <b>WhatsApp Status</b> só funciona junto com <b>Instagram Stories</b> (o Meta exige; por isso ele fica marcado). O Meta pode tirar o Status sozinho se não for elegível. Se o Meta recusar, a campanha é criada sem WhatsApp e o app avisa.</p>' : ''}` : '<p class="ct-fine">No Advantage+ o Meta já pode incluir o WhatsApp Status sozinho.</p>'}
     </div></div>`;
   }
   function hAnuncio() {
@@ -427,6 +433,8 @@
         <label>URL da página de vendas<input type="url" data-sb-in="url" value="${esc(c.url)}" placeholder="https://agulhaepano.com.br/natal" autocapitalize="off" spellcheck="false" ${travado()}></label></div>
       <label>Parâmetros de URL <span class="muted">(rastreio: não mude se não tiver certeza)</span><textarea data-sb-in="url_tags" rows="3" class="sb-mono" spellcheck="false" autocapitalize="off" ${travado()}>${esc(c.url_tags)}</textarea></label>
       <div class="ct-actions" style="margin-top:0">${c.url_tags.trim() === URL_TAGS_PADRAO ? '<span class="badge ok">✓ parâmetros padrão do rastreador</span>' : '<button class="btn ghost" data-sb="tags-padrao" ' + travado() + '>Restaurar parâmetros padrão</button>'}</div>
+      ${chk('data-sb-in="multi_anunciantes" ' + travado(), c.multi_anunciantes, 'Anúncios com vários anunciantes', 'desmarcado = seu anúncio não aparece junto com anúncios de outras marcas. Só dá para escolher na criação.')}
+      <p class="ct-fine">As melhorias automáticas do criativo (Advantage+ criativo) seguem o padrão do Meta; se não quiser, desligue no Gerenciador.</p>
     </div></div>`;
   }
   function hProgramacao() {
@@ -448,12 +456,13 @@
     return `<div class="sb-item ${esc(it.estado)}" data-sb-item="${esc(it.id)}">
       <div class="sb-prev">${prev}</div>
       <div class="sb-body">
-        <label class="sb-nome"><span>Nome da campanha</span><input data-sb-nome="${esc(it.id)}" value="${esc(it.nome)}" maxlength="150" ${st.enviando || it.estado === 'ok' ? 'disabled' : ''}></label>
-        <small class="muted">${esc(it.file.name)} · ${tam(it.tamanho)}${st.cfg.prefixo ? ' · fica: <b>' + esc(nomeFinal(it)) + '</b>' : ''}</small>
+        <div class="sb-nomes3">${NIVEIS.map(n => `<label class="sb-nome"><span>Nome ${{ campanha: 'da campanha', conjunto: 'do conjunto', anuncio: 'do anúncio' }[n[0]]}</span><input data-sb-nome="${esc(it.id)}" data-sb-nivel="${n[0]}" value="${esc(it[n[1]] || '')}" maxlength="150" ${st.enviando || it.estado === 'ok' ? 'disabled' : ''}>${st.cfg[n[2]] ? '<i class="sb-fica">fica: ' + esc(nomeFinal(it, n[0])) + '</i>' : ''}</label>`).join('')}</div>
+        <small class="muted">${esc(it.file.name)} · ${tam(it.tamanho)}</small>
         <div class="sb-st"><span class="badge ${e[1]}">${andando ? '<span class="spin-dot"></span> ' : ''}${e[0]}${status ? ' · ' + esc(status) : ''}</span>
           ${andando && it.estado !== 'criando' ? `<span class="sb-bar"><i style="width:${Math.max(3, it.progresso || 0)}%"></i></span><small class="muted">${it.progresso || 0}%</small>` : ''}
           ${it.estado === 'ok' && r.link ? `<a class="btn ghost sb-link" href="${esc(r.link)}" target="_blank" rel="noopener">Abrir no Gerenciador ↗</a>` : ''}</div>
         ${it.estado === 'erro' ? `<div class="sb-erro">${esc(it.erro)}</div>` : ''}
+        ${it.estado === 'ok' && r.avisos && r.avisos.length ? `<div class="sb-aviso">⚠️ ${esc(r.avisos.join(' '))}</div>` : ''}
         ${it.estado === 'ok' ? `<small class="muted">Campanha ${esc(r.campaign_id)} · conjunto ${esc(r.adset_id)} · anúncio ${esc(r.ad_id)}</small>` : ''}
       </div>
       ${st.enviando || it.estado === 'ok' ? '' : `<button class="sb-x sb-rm" data-sb="rm" data-id="${esc(it.id)}" title="Remover">✕</button>`}
@@ -468,12 +477,17 @@
   function hCriativos() {
     const c = st.cfg;
     return `<div class="card"><h3>6. Criativos <span class="sub">${st.itens.length} arquivo(s) = ${st.itens.length} campanha(s)</span></h3><div class="ct-form sb-form">
-      <label>Prefixo do nome <span class="muted">(opcional, vai antes do nome de cada campanha)</span><input data-sb-in="prefixo" value="${esc(c.prefixo)}" placeholder="Ex.: [NATAL] " maxlength="60" ${travado()}></label>
+      <div><div class="ct-label">Prefixos <span class="muted">(opcionais, vão antes do nome em cada nível)</span></div>
+        <div class="sb-3">
+          <label>Campanha<input data-sb-in="prefixo" value="${esc(c.prefixo)}" placeholder="Ex.: [NATAL] " maxlength="60" ${travado()}></label>
+          <label>Conjunto<input data-sb-in="prefixo_conjunto" value="${esc(c.prefixo_conjunto)}" placeholder="Ex.: [ABERTO] " maxlength="60" ${travado()}></label>
+          <label>Anúncio<input data-sb-in="prefixo_anuncio" value="${esc(c.prefixo_anuncio)}" placeholder="Ex.: [AD] " maxlength="60" ${travado()}></label>
+        </div></div>
       ${st.enviando ? '' : `<label id="sbDrop" class="sb-drop"><input type="file" id="sbArq" accept="image/jpeg,image/png,image/gif,video/mp4,video/quicktime,video/*,.mov,.mp4" multiple hidden>
         <b>⬆ Arraste as imagens e vídeos aqui</b><span>ou toque para escolher · JPG/PNG até 20 MB · MP4/MOV até 1 GB</span></label>`}
       ${hGeral()}
       <div class="sb-itens" id="sbItens">${st.itens.map(i => hItem(i)).join('') || '<p class="muted">Nenhum criativo ainda. Cada arquivo vira 1 campanha com 1 conjunto e 1 anúncio, com o nome do arquivo.</p>'}</div>
-      <p class="ct-fine">Campanha, conjunto e anúncio recebem o mesmo nome. Vídeos sobem em pedaços de 4 MB pelo seu Apps Script e depois o Meta processa (alguns minutos). Pelo computador é mais rápido que pelo celular.</p>
+      <p class="ct-fine">Cada criativo tem 3 nomes (campanha, conjunto e anúncio); todos começam com o nome do arquivo e você pode mudar cada um. Vídeos sobem em pedaços de 4 MB pelo seu Apps Script e depois o Meta processa (alguns minutos). Pelo computador é mais rápido que pelo celular.</p>
     </div></div>`;
   }
   function hRevisao() {
@@ -482,7 +496,7 @@
     const orc = Number(String(c.orcamento).replace(',', '.')) || 0;
     const linha = (k, v) => `<div class="sb-rv"><span>${k}</span><b>${v}</b></div>`;
     return `<div class="card sb-revisao" id="sbRevisao"><h3>Revise antes de criar</h3>
-      ${linha('Conta', esc(conta) + ' · ' + esc(c.conta.replace('act_', '')))}
+      ${linha('Conta', esc(conta) + ' <small class="muted">' + esc(c.conta.replace('act_', '')) + '</small>')}
       ${linha('Página / Instagram', esc(nomePor(cd.paginas, c.page_id)) + ' / ' + esc(c.ig_id ? nomePor(cd.instagram, c.ig_id) : 'usar a Página'))}
       ${linha('Objetivo e pixel', 'Vendas · Compra (Purchase) · pixel ' + esc(nomePor(cd.pixels, c.pixel_id)))}
       ${linha('Orçamento', brl(orc) + '/dia ' + (c.orc_tipo === 'campanha' ? 'na campanha (CBO)' : 'no conjunto (ABO)') + ' × ' + pend.length + ' = <span class="neg">' + brl(orc * pend.length) + '/dia no total</span>')}
@@ -491,9 +505,10 @@
       ${linha('Texto', esc(c.texto.length > 160 ? c.texto.slice(0, 160) + '…' : c.texto))}
       ${linha('Título / descrição', esc(c.titulo || '—') + ' / ' + esc(c.descricao || '—'))}
       ${linha('Botão', esc(ctaNome(c.cta)))}
+      ${linha('Vários anunciantes', c.multi_anunciantes ? 'ligado' : 'desligado')}
       ${linha('Link final (exemplo)', '<code class="sb-mono">' + esc(urlExemplo()) + '</code>')}
       ${linha('Quando', esc(resumoQuando()))}
-      <div class="sb-rv"><span>${pend.length} campanha(s)</span><b><ol class="sb-nomes">${pend.map(i => `<li>${esc(nomeFinal(i))} <small class="muted">(${i.tipo === 'video' ? 'vídeo' : 'imagem'}, ${tam(i.tamanho)})</small></li>`).join('')}</ol></b></div>
+      <div class="sb-rv"><span>${pend.length} campanha(s)</span><b><ol class="sb-nomes">${pend.map(i => `<li>${esc(nomeFinal(i, 'campanha'))} <small class="muted">(${i.tipo === 'video' ? 'vídeo' : 'imagem'}, ${tam(i.tamanho)})</small><br><small class="muted">conjunto: ${esc(nomeFinal(i, 'conjunto'))} · anúncio: ${esc(nomeFinal(i, 'anuncio'))}</small></li>`).join('')}</ol></b></div>
       ${live() ? '' : '<p class="ct-fine"><b>Modo exemplo:</b> nada será enviado ao Meta; o resultado é simulado.</p>'}
       <div class="ct-actions"><button class="btn primary" data-sb="confirmar">✅ Confirmar e criar ${pend.length} campanha(s)</button><button class="btn ghost" data-sb="voltar">Voltar e editar</button></div>
     </div>`;
@@ -525,11 +540,11 @@
   const ativo = () => R().route && R().route() === 'subir';
   document.addEventListener('input', e => {
     const t = e.target; if (!ativo() || !t || !t.dataset) return;
-    if (t.dataset.sbNome) { const it = st.itens.find(x => x.id === t.dataset.sbNome); if (it) it.nome = t.value; return; }
+    if (t.dataset.sbNome) { const it = st.itens.find(x => x.id === t.dataset.sbNome), n = NIVEIS.find(x => x[0] === t.dataset.sbNivel); if (it && n) it[n[1]] = t.value; return; }
     const k = t.dataset.sbIn; if (!k) return;
     const c = st.cfg;
     if (st.revisao && !['int_q', 'modelo_nome'].includes(k)) { st.revisao = false; const rv = document.getElementById('sbRevisao'); if (rv) rv.outerHTML = hAcoes(); }
-    if (['texto', 'titulo', 'descricao', 'url', 'url_tags', 'orcamento', 'prefixo'].includes(k)) { c[k] = t.value; salvarRascunho(); }
+    if (['texto', 'titulo', 'descricao', 'url', 'url_tags', 'orcamento', 'prefixo', 'prefixo_conjunto', 'prefixo_anuncio'].includes(k)) { c[k] = t.value; salvarRascunho(); }
     else if (k === 'paises') { c.publico.paises = t.value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)); salvarRascunho(); }
     else if (k === 'int_q') st.intQ = t.value;
     else if (k === 'modelo_nome') st.modeloNome = t.value;
@@ -538,7 +553,16 @@
   document.addEventListener('change', e => {
     const t = e.target; if (!ativo() || !t || !t.dataset) return;
     if (t.id === 'sbArq') { adicionarArquivos(t.files); t.value = ''; return; }
-    if (t.dataset.sbPos) { const l = st.cfg.posicionamentos.lista, i = l.indexOf(t.dataset.sbPos); if (t.checked && i < 0) l.push(t.dataset.sbPos); if (!t.checked && i >= 0) l.splice(i, 1); salvarRascunho(); return; }
+    if (t.dataset.sbPos) {
+      const l = st.cfg.posicionamentos.lista, k = t.dataset.sbPos, i = l.indexOf(k);
+      if (t.checked && i < 0) l.push(k); if (!t.checked && i >= 0) l.splice(i, 1);
+      let mudou = false;
+      if (k === 'wa_status' && t.checked && !l.includes('ig_story')) { l.push('ig_story'); mudou = true; }                 // o Meta exige Instagram Stories junto
+      if (k === 'ig_story' && !t.checked && l.includes('wa_status')) { l.splice(l.indexOf('wa_status'), 1); mudou = true; } // sem Stories, sem WhatsApp
+      salvarRascunho();
+      if (k === 'wa_status' || mudou || st.revisao) { st.revisao = false; redraw(); }
+      return;
+    }
     const k = t.dataset.sbIn; if (!k) return;
     const c = st.cfg; let refazer = false;
     if (k === 'conta') { c.conta = t.value; c.page_id = ''; c.ig_id = ''; c.pixel_id = ''; st.copiarId = ''; refazer = true; if (c.conta) carregarConta(c.conta, true); }
@@ -552,6 +576,7 @@
     else if (k === 'pos_modo') { c.posicionamentos.modo = t.value; refazer = true; }
     else if (k === 'quando') { c.quando = t.value; refazer = true; }
     else if (k === 'tem_fim' || k === 'pausado') { c[k] = t.checked; refazer = true; }
+    else if (k === 'multi_anunciantes') c.multi_anunciantes = t.checked;
     else if (k === 'copiar') { st.copiarId = t.value; refazer = true; }
     else if (k === 'modelo') { st.modeloSel = t.value; refazer = true; }
     salvarRascunho();
