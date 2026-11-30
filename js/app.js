@@ -104,6 +104,8 @@
     S._syncing = false; b.classList.remove('spin');
   }
   async function carregar(silencioso) {
+    if (S._carregando) return;
+    S._carregando = true;
     const b = $('#btnRefresh'); b.classList.add('spin');
     try {
       if (isLive()) { S.data = await loadLive(endpoint(), LS.get(K_KEY)); S.mode = 'live'; S.error = ''; }
@@ -113,11 +115,25 @@
       if (!S.data) { try { S.data = await loadDemo(); S.mode = 'demo'; } catch (e2) {} }
     }
     b.classList.remove('spin');
+    S._carregando = false;
+    S._carregouEm = Date.now();
     ucNormaliza(S.data);
     if (S.data && ui.camp && ui.camp !== 'none' && !C.campaigns(S.data).some(c => c.id === ui.camp)) { ui.camp = ''; ui.adset = ''; }
     chrome(); render(silencioso);
     document.dispatchEvent(new Event('rhm:data'));
   }
+  // ao voltar para o app (iPhone PWA ou aba do computador): relê os dados na hora, com trava pra não disparar 2 vezes
+  let _voltandoEm = 0;
+  function aoVoltarAoApp() {
+    if (document.hidden) return;
+    if (!isLive() || S._carregando || S._syncing) return;
+    const agora = Date.now();
+    if (agora - (S._carregouEm || 0) < 3000 || agora - _voltandoEm < 3000) return;
+    _voltandoEm = agora;
+    carregar(true);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) aoVoltarAoApp(); });
+  window.addEventListener('pageshow', aoVoltarAoApp);
 
   // ---------- filtros ----------
   function hoje() { return S.data ? S.data.hoje : new Date().toISOString().slice(0, 10); }

@@ -12,20 +12,38 @@
   let reg = null;
   function toast(msg, btn, fn) { $('#toastMsg').textContent = msg; const b = $('#toastBtn'); b.textContent = btn; b.onclick = fn; $('#toast').hidden = false; }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', async () => {
+    let recarregando = false;
+    const recarregarUmaVez = () => {          // novo SW assumiu: recarrega uma vez (trava evita loop)
+      if (recarregando) return;
       try {
-        reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
-        const avisar = w => w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Nova versão disponível', 'Atualizar', () => w.postMessage('SKIP_WAITING')); });
-        if (reg.waiting && navigator.serviceWorker.controller) avisar(reg.waiting), toast('Nova versão disponível', 'Atualizar', () => reg.waiting.postMessage('SKIP_WAITING'));
-        reg.addEventListener('updatefound', () => avisar(reg.installing));
-        let recarregando = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => { if (recarregando) return; recarregando = true; location.reload(); });
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });   // ao voltar para o app, procura versão nova
+        const agora = Date.now(), ultimo = Number(sessionStorage.getItem('rhm_sw_reload') || 0);
+        if (agora - ultimo < 8000) return;
+        sessionStorage.setItem('rhm_sw_reload', String(agora));
+      } catch (e) {}
+      recarregando = true;
+      location.reload();
+    };
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', recarregarUmaVez);
+    const pularFila = w => { if (w) try { w.postMessage('SKIP_WAITING'); } catch (e) {} };
+    const registrar = async () => {
+      try {
+        reg = await navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' });
+        if (reg.waiting && navigator.serviceWorker.controller) pularFila(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const w = reg.installing; if (!w) return;
+          w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) pularFila(w); });
+        });
+        const checar = () => { if (reg) reg.update().catch(() => {}); };
+        checar();                                                        // na abertura do app
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) checar(); });  // iOS PWA ao voltar
+        window.addEventListener('pageshow', checar);
         navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.version) { const v = $('#appVersion'); if (v) v.textContent = e.data.version; } });
         const sw = (await navigator.serviceWorker.ready).active; if (sw) sw.postMessage('VERSION');
         refreshPush();
       } catch (e) { console.warn('Service worker não registrado:', e); }
-    });
+    };
+    if (document.readyState === 'complete') registrar();
+    else window.addEventListener('load', registrar);
   }
 
   // ---------- dica de instalação no iPhone ----------

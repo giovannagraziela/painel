@@ -18,7 +18,61 @@
     IN_PROCESS: ['Processando', 'warn'], WITH_ISSUES: ['Com problemas', 'bad'], PENDING_REVIEW: ['Em análise', 'warn'], DISAPPROVED: ['Reprovad{a}', 'bad'],
     PREAPPROVED: ['Pré-aprovad{a}', 'warn'], PENDING_BILLING_INFO: ['Pagamento pendente', 'bad'], ARCHIVED: ['Arquivad{a}', 'gray'], DELETED: ['Excluíd{a}', 'gray']
   };
-  const st = { estr: null, lidoEm: 0, carregando: false, erro: '', modo: '', modal: null, toastT: 0 };
+  const st = { estr: null, lidoEm: 0, carregando: false, erro: '', modo: '', modal: null, toastT: 0, deCache: false };
+  const LS_ESTR = 'rhm_ger_estrutura';
+
+  // cache por conta (dentro de cada planilha/URL): os botões aparecem na hora, depois atualizam com o Meta
+  function chaveConexao() { return (R().endpoint && R().endpoint()) || ''; }
+  function lerTodoCache() { try { return JSON.parse(localStorage.getItem(LS_ESTR) || '{}'); } catch (e) { return {}; } }
+  function praCache(j) {
+    const o = { ok: true, contas: j.contas || {}, campanhas: {}, conjuntos: {}, anuncios: {}, erros: j.erros || [] };
+    ['campanhas', 'conjuntos', 'anuncios'].forEach(k => {
+      Object.keys(j[k] || {}).forEach(id => { const it = Object.assign({}, j[k][id]); delete it.__real; o[k][id] = it; });
+    });
+    return o;
+  }
+  function gravarCache(j) {
+    if (!live() || !j) return;
+    try {
+      const all = lerTodoCache(), ep = chaveConexao();
+      if (!ep) return;
+      const limpo = praCache(j), slot = { em: Date.now(), contas: limpo.contas, erros: limpo.erros || [], porConta: {} };
+      const acts = Object.keys(limpo.contas || {});
+      (acts.length ? acts : ['_']).forEach(act => {
+        const pedaco = { campanhas: {}, conjuntos: {}, anuncios: {} };
+        ['campanhas', 'conjuntos', 'anuncios'].forEach(k => {
+          Object.keys(limpo[k] || {}).forEach(id => {
+            const it = limpo[k][id];
+            if (!it.conta || it.conta === act || act === '_') pedaco[k][id] = it;
+          });
+        });
+        slot.porConta[act] = pedaco;
+      });
+      all[ep] = slot;
+      localStorage.setItem(LS_ESTR, JSON.stringify(all));
+    } catch (e) {}
+  }
+  function lerCache() {
+    if (!live()) return null;
+    try {
+      const slot = lerTodoCache()[chaveConexao()];
+      if (!slot || !slot.porConta) return null;
+      const dados = { ok: true, contas: slot.contas || {}, campanhas: {}, conjuntos: {}, anuncios: {}, erros: slot.erros || [] };
+      Object.keys(slot.porConta).forEach(act => {
+        const p = slot.porConta[act] || {};
+        ['campanhas', 'conjuntos', 'anuncios'].forEach(k => Object.assign(dados[k], p[k] || {}));
+      });
+      if (!Object.keys(dados.campanhas).length && !Object.keys(dados.conjuntos).length && !Object.keys(dados.anuncios).length) return null;
+      return { em: slot.em || 0, dados };
+    } catch (e) { return null; }
+  }
+  function marcarReal(j) { ['campanhas', 'conjuntos', 'anuncios'].forEach(k => Object.keys((j && j[k]) || {}).forEach(id => { j[k][id].__real = true; })); }
+  function hidratarCache() {
+    if (st.estr || !live()) return false;
+    const c = lerCache(); if (!c || !c.dados) return false;
+    st.estr = c.dados; st.modo = 'live'; st.deCache = true; st.lidoEm = c.em || 0; marcarReal(st.estr);
+    return true;
+  }
 
   // ---------- servidor ----------
   async function post(action, extra) {
@@ -93,17 +147,24 @@
   // ---------- leitura ----------
   async function carregar(forcar) {
     if (st.carregando) return;
-    if (!forcar && st.estr && Date.now() - st.lidoEm < VALIDADE && st.modo === (live() ? 'live' : 'demo')) return;
-    st.carregando = true; st.erro = '';
     const modo = live() ? 'live' : 'demo';
+    if (!st.estr) hidratarCache();
+    if (!forcar && !st.deCache && st.estr && Date.now() - st.lidoEm < VALIDADE && st.modo === modo) return;
+    if (!st.estr && hidratarCache()) redraw();          // botões na hora, do último uso
+    st.carregando = true; st.erro = '';
+    if (st.estr) redraw();                               // mostra "atualizando…"
     try {
       const j = await post('ger_estrutura');
-      st.modo = modo; st.estr = j; st.lidoEm = Date.now();
-      if (modo === 'live') ['campanhas', 'conjuntos', 'anuncios'].forEach(k => Object.keys(j[k] || {}).forEach(id => { j[k][id].__real = true; }));
-    } catch (e) { st.erro = e.message; st.lidoEm = Date.now(); }
+      st.modo = modo; st.estr = j; st.lidoEm = Date.now(); st.deCache = false;
+      if (modo === 'live') { marcarReal(j); gravarCache(j); }
+    } catch (e) { st.erro = e.message; if (!st.estr) st.lidoEm = Date.now(); }
     st.carregando = false; redraw();
   }
-  function precisa() { if (!st.carregando && (!st.estr || Date.now() - st.lidoEm > VALIDADE || st.modo !== (live() ? 'live' : 'demo'))) carregar(); }
+  function precisa() {
+    hidratarCache();
+    const modo = live() ? 'live' : 'demo';
+    if (!st.carregando && (st.deCache || !st.estr || Date.now() - st.lidoEm > VALIDADE || st.modo !== modo)) carregar();
+  }
   const item = (nivel, id) => st.estr && st.estr[MAPA[nivel]] ? st.estr[MAPA[nivel]][id] : null;
   function rotulo(nivel, it) {
     const e = EFETIVO[it.efetivo || it.status] || [it.efetivo || it.status || '—', 'gray'];
@@ -113,6 +174,7 @@
   // ---------- HTML dentro da célula do nome ----------
   function ctrl(nivel, row) {
     if (!row || !row.id || row.id === '(sem origem)') return '';
+    if (!st.estr) hidratarCache();
     const it = item(nivel, row.id);
     if (!it) return st.carregando && !st.estr ? '<div class="ger"><span class="ger-load">lendo status…</span></div>' : '';
     const ligado = it.status === 'ACTIVE', mudavel = ['ACTIVE', 'PAUSED'].indexOf(it.status) >= 0;
@@ -128,11 +190,14 @@
     return `<div class="ger" data-ger="wrap">${sw}<span class="badge ${r[1]} ger-st">${esc(r[0])}</span>${orc}${dup}</div>`;
   }
   function info() {
-    if (st.erro) return `<div class="ger-info bad" data-ger="wrap">Não consegui ler status e orçamento do Meta: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></div>`;
+    if (st.erro && !st.estr) return `<div class="ger-info bad" data-ger="wrap">Não consegui ler status e orçamento do Meta: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></div>`;
     if (!st.estr) return st.carregando ? '<div class="ger-info">Lendo status e orçamentos no Meta…</div>' : '';
-    const min = Math.round((Date.now() - st.lidoEm) / 60000);
+    const min = st.lidoEm ? Math.round((Date.now() - st.lidoEm) / 60000) : null;
     const erros = (st.estr.erros || []).length ? ' · ⚠ ' + esc(st.estr.erros.join(' · ')) : '';
-    return `<div class="ger-info" data-ger="wrap">${st.modo === 'live' ? '' : '<b>Exemplo:</b> pausar e mudar orçamento são simulados. '}Status e orçamento do Meta ${min < 1 ? 'agora há pouco' : 'há ' + min + ' min'} <button type="button" class="ger-link" data-ger="recarregar" ${st.carregando ? 'disabled' : ''}>${st.carregando ? 'lendo…' : '⟳ reler'}</button>${erros}</div>`;
+    const quando = st.carregando ? '' : (min == null ? 'do último uso' : (min < 1 ? 'agora há pouco' : 'há ' + min + ' min'));
+    const acao = st.carregando ? '<span class="ger-atz">atualizando…</span>' : '<button type="button" class="ger-link" data-ger="recarregar">⟳ reler</button>';
+    const errLinha = st.erro ? ` <span class="ger-info-err">Não atualizei: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></span>` : '';
+    return `<div class="ger-info" data-ger="wrap">${st.modo === 'live' ? '' : '<b>Exemplo:</b> pausar e mudar orçamento são simulados. '}Status e orçamento do Meta ${quando} ${acao}${erros}${errLinha}</div>`;
   }
 
   // ---------- janela de confirmação ----------
@@ -216,11 +281,13 @@
         it.status = j.status || m.novo;
         if (j.efetivo) { it.efetivo = j.efetivo; } else recalcula(st.estr, m.nivel, m.id);
         if (st.modo === 'live' && m.nivel !== 'anuncio') recalculaFilhosAoVivo(m.nivel, m.id);
+        if (st.modo === 'live') gravarCache(st.estr);
         fechar(); redraw();
         toast((NOME[m.nivel][0].toUpperCase() + NOME[m.nivel].slice(1)) + ' ' + (it.status === 'PAUSED' ? 'pausad' : 'ativad') + ART[m.nivel] + ' ✓');
       } else {
         const j = await post('ger_orcamento', { conta: it.conta, nivel: m.nivel, id: m.id, valor: m.valor });
         it.orc = j.orc; if (j.orc_tipo) it.orc_tipo = j.orc_tipo;
+        if (st.modo === 'live') gravarCache(st.estr);
         fechar(); redraw();
         toast('Orçamento atualizado: ' + brl(j.orc) + (it.orc_tipo === 'total' ? ' (total)' : '/dia') + ' ✓');
       }
@@ -271,7 +338,10 @@
     if (e.key === 'Escape' && !st.modal.enviando) fechar();
     if (e.key === 'Enter' && e.target && (e.target.id === 'gerValor' || e.target.id === 'gerNome')) { e.preventDefault(); if (st.modal.tipo !== 'dup' || podeDup(st.modal)) confirmar(); }
   });
-  document.addEventListener('rhm:data', () => { if (st.estr && Date.now() - st.lidoEm > 60000) st.lidoEm = 0; });   // dados novos: relê status na próxima vez
+  document.addEventListener('rhm:data', () => {   // dados novos: relê status; já hidrata o cache e busca em segundo plano
+    if (st.estr && Date.now() - st.lidoEm > 60000) st.lidoEm = 0;
+    if (live() && !st.carregando && (st.deCache || !st.estr)) { hidratarCache(); carregar(); }
+  });
 
   window.GER = { ctrl, info, precisa, carregar, item, thumb: id => { const a = item('anuncio', id); return (a && a.thumb) || ''; }, _st: st, _fechar: fechar };
 })();

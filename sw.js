@@ -1,17 +1,20 @@
 /* Service worker do Rastreador.
  * VERSÃO: mude (ou rode `node testes/bump-sw.js`) sempre que alterar qualquer arquivo do site. É isso que faz o app instalado
- * baixar a versão nova: o navegador compara o sw.js byte a byte; se mudou, instala o novo cache e avisa "Nova versão disponível".
+ * baixar a versão nova: o navegador compara o sw.js byte a byte; se mudou, instala o novo cache.
+ * Estratégia: HTML/JS/CSS e a checagem de versão vão na rede primeiro (com prazo curto; se falhar ou atrasar, usa o cache).
+ * Assim o app instalado não fica preso numa versão velha. Offline continua funcionando (cai no cache).
  */
-const VERSION = 'v1.8.0-7870a22e6e';
+const VERSION = 'v1.8.1-cdff755176';
 const SHELL_CACHE = 'rastreador-shell-' + VERSION;
 const DATA_CACHE = 'rastreador-dados';            // dados ao vivo (sobrevivem a trocas de versão)
+const PRAZO_REDE = 3000;                          // ms: se a rede atrasar, abre o que já está no cache
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'js/calc.js', 'js/app.js', 'js/pwa.js', 'js/ia.js', 'js/contas.js', 'js/subir.js', 'js/gerenciar.js', 'js/resumo.js', 'js/criativos.js', 'js/auto.js', 'vendor/chart.umd.js',
   'data/demo.json', 'data/demo-ia.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 const scopeUrl = self.registration.scope;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL_CACHE).then(c => Promise.all(SHELL.map(u => fetch(new Request(u, { cache: 'reload' })).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return c.put(u, r); })))));
-  // não chama skipWaiting sozinho: o app pergunta ao usuário (mensagem SKIP_WAITING)
+  self.skipWaiting();                             // assume na hora, sem esperar o toque em "Atualizar"
 });
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
@@ -23,39 +26,65 @@ self.addEventListener('activate', e => {
 self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); if (e.data === 'VERSION' && e.source) e.source.postMessage({ version: VERSION }); });
 
 const ehDadosAoVivo = u => /(^|\.)script\.google(usercontent)?\.com$/.test(u.hostname) && u.searchParams.get('action') === 'dashboard';
-async function redePrimeiro(req, cacheName, chave, validar) {
+function chaveShell(req, rel) {
+  if (req.mode === 'navigate' || rel === '' || rel === 'index.html') return 'index.html';
+  return (typeof req === 'string' ? req : req.url).split('?')[0];
+}
+function ehAtualizavel(req, rel) {
+  if (req.mode === 'navigate') return true;
+  if (rel === 'index.html' || rel === '' || rel === 'sw.js' || rel === 'config.js' || rel === 'data/demo.json') return true;
+  return rel.endsWith('.js') || rel.endsWith('.css');
+}
+async function cacheMatch(cacheName, chave) {
+  const c = await caches.open(cacheName);
+  const tentativas = [chave];
+  if (typeof chave === 'string') tentativas.push(chave.split('/').pop());
+  else if (chave && chave.url) { try { tentativas.push(new URL(chave.url).pathname.replace(/^.*\//, '')); } catch (e) {} }
+  for (const k of tentativas) { const r = await c.match(k, { ignoreSearch: true }); if (r) return r; }
+  return null;
+}
+async function redePrimeiro(req, cacheName, chave, validar, prazo) {
+  const ctrl = new AbortController();
+  const t = prazo > 0 ? setTimeout(() => ctrl.abort(), prazo) : null;
   try {
-    const r = await fetch(req);
+    const r = await fetch(new Request(req.url, { method: 'GET', cache: 'no-store', redirect: 'follow', signal: ctrl.signal }));
+    if (t) clearTimeout(t);
     if (r && r.ok) {
       let guardar = true;
       if (validar) { try { guardar = await validar(r.clone()); } catch (e) { guardar = false; } }
       if (guardar) (await caches.open(cacheName)).put(chave, r.clone());
+      return r;
     }
+    const c = await cacheMatch(cacheName, chave);
+    if (c) return marcarOffline(c, chave);
     return r;
   } catch (err) {
-    const c = await (await caches.open(cacheName)).match(chave);
-    if (c) {                                       // offline: devolve o último dado salvo, marcado para o app avisar o usuário
-      if (/json/.test(c.headers.get('Content-Type') || '') && chave.url.includes('__dados-ao-vivo__')) { const j = await c.json(); j.__offline = true; return new Response(JSON.stringify(j), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
-      return c;
-    }
+    if (t) clearTimeout(t);
+    const c = await cacheMatch(cacheName, chave);
+    if (c) return marcarOffline(c, chave);
     throw err;
   }
+}
+async function marcarOffline(c, chave) {
+  const url = (chave && chave.url) || String(chave || '');
+  if (/json/.test(c.headers.get('Content-Type') || '') && url.includes('__dados-ao-vivo__')) {
+    const j = await c.json(); j.__offline = true;
+    return new Response(JSON.stringify(j), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return c;
 }
 self.addEventListener('fetch', e => {
   const req = e.request; if (req.method !== 'GET') return;
   const u = new URL(req.url);
   if (ehDadosAoVivo(u)) {                         // dados ao vivo: rede primeiro; offline mostra o último salvo (a chave nunca vai para o cache)
-    e.respondWith(redePrimeiro(req, DATA_CACHE, new Request(scopeUrl + '__dados-ao-vivo__'), async r => (await r.json()).ok === true));
+    e.respondWith(redePrimeiro(req, DATA_CACHE, new Request(scopeUrl + '__dados-ao-vivo__'), async r => (await r.json()).ok === true, 0));
     return;
   }
   if (u.origin !== self.location.origin) return;
   const rel = u.pathname.slice(new URL(scopeUrl).pathname.length);
-  if (req.mode === 'navigate') {                   // abre o app na hora, mesmo sem internet
-    e.respondWith(caches.open(SHELL_CACHE).then(c => c.match('index.html')).then(r => r || fetch(req)));
-    return;
-  }
-  if (rel === 'config.js' || rel === 'data/demo.json') {   // podem mudar sem trocar de versão: rede primeiro
-    e.respondWith(redePrimeiro(req, SHELL_CACHE, req.url.split('?')[0]).catch(() => caches.match(req.url.split('?')[0])));
+  if (ehAtualizavel(req, rel)) {
+    const chave = chaveShell(req, rel);
+    e.respondWith(redePrimeiro(req, SHELL_CACHE, chave, null, PRAZO_REDE).catch(async () => (await cacheMatch(SHELL_CACHE, chave)) || Response.error()));
     return;
   }
   e.respondWith(caches.open(SHELL_CACHE).then(c => c.match(req, { ignoreSearch: true })).then(r => r || fetch(req)));
