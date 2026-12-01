@@ -9,7 +9,7 @@
   const redraw = () => { if (R().render) R().render(); };
   const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const espera = ms => new Promise(r => setTimeout(r, ms));
-  const VALIDADE = 3 * 60000;                 // relê status/orçamento do Meta a cada 3 min (quando a aba está aberta)
+  const VALIDADE = 6 * 60000;                 // o servidor guarda status/orçamento a cada 5 min; o app só pede de novo se o que tem passou de 6 min
   const MAPA = { campanha: 'campanhas', conjunto: 'conjuntos', anuncio: 'anuncios' };
   const NOME = { campanha: 'campanha', conjunto: 'conjunto', anuncio: 'anúncio' };
   const ART = { campanha: 'a', conjunto: 'o', anuncio: 'o' };
@@ -18,7 +18,7 @@
     IN_PROCESS: ['Processando', 'warn'], WITH_ISSUES: ['Com problemas', 'bad'], PENDING_REVIEW: ['Em análise', 'warn'], DISAPPROVED: ['Reprovad{a}', 'bad'],
     PREAPPROVED: ['Pré-aprovad{a}', 'warn'], PENDING_BILLING_INFO: ['Pagamento pendente', 'bad'], ARCHIVED: ['Arquivad{a}', 'gray'], DELETED: ['Excluíd{a}', 'gray']
   };
-  const st = { estr: null, lidoEm: 0, carregando: false, erro: '', modo: '', modal: null, toastT: 0, deCache: false };
+  const st = { estr: null, lidoEm: 0, carregando: false, erro: '', modo: '', modal: null, toastT: 0, deCache: false, pendentes: 0, ultServ: null };
   const LS_ESTR = 'rhm_ger_estrutura';
 
   // cache por conta (dentro de cada planilha/URL): os botões aparecem na hora, depois atualizam com o Meta
@@ -67,7 +67,20 @@
     } catch (e) { return null; }
   }
   function marcarReal(j) { ['campanhas', 'conjuntos', 'anuncios'].forEach(k => Object.keys((j && j[k]) || {}).forEach(id => { j[k][id].__real = true; })); }
+  // v1.8.2: a resposta do painel (action=dashboard) já traz o status/orçamento guardado no servidor → aparece junto com gasto e vendas
+  function adotarServidor() {
+    const d = R().data ? R().data() : null, e = d && d.estrutura;
+    if (!e || e === st.ultServ || !live()) return false;
+    st.ultServ = e;
+    if (!e.ok || st.pendentes) return false;
+    const t = Date.parse(e.lido_em) || 0;
+    if (st.estr && st.modo === 'live' && !st.deCache && st.lidoEm >= t) return false;   // o que já está na tela é mais novo
+    const j = praCache(e);
+    st.estr = j; st.modo = 'live'; st.deCache = false; st.lidoEm = t || Date.now(); st.erro = ''; marcarReal(j); gravarCache(j);
+    return true;
+  }
   function hidratarCache() {
+    adotarServidor();
     if (st.estr || !live()) return false;
     const c = lerCache(); if (!c || !c.dados) return false;
     st.estr = c.dados; st.modo = 'live'; st.deCache = true; st.lidoEm = c.em || 0; marcarReal(st.estr);
@@ -148,20 +161,22 @@
   async function carregar(forcar) {
     if (st.carregando) return;
     const modo = live() ? 'live' : 'demo';
-    if (!st.estr) hidratarCache();
+    hidratarCache();
     if (!forcar && !st.deCache && st.estr && Date.now() - st.lidoEm < VALIDADE && st.modo === modo) return;
     if (!st.estr && hidratarCache()) redraw();          // botões na hora, do último uso
     st.carregando = true; st.erro = '';
     if (st.estr) redraw();                               // mostra "atualizando…"
     try {
-      const j = await post('ger_estrutura');
-      st.modo = modo; st.estr = j; st.lidoEm = Date.now(); st.deCache = false;
-      if (modo === 'live') { marcarReal(j); gravarCache(j); }
+      const j = await post('ger_estrutura', forcar ? { ao_vivo: true } : {});   // sem forçar: o servidor devolve o que guardou (na hora)
+      if (!st.pendentes) {                                 // uma mudança sua ainda indo pro Meta: não sobrescreve com dado velho
+        st.modo = modo; st.estr = j; st.lidoEm = (modo === 'live' && Date.parse(j.lido_em)) || Date.now(); st.deCache = false;
+        if (modo === 'live') { marcarReal(j); gravarCache(j); }
+      }
     } catch (e) { st.erro = e.message; if (!st.estr) st.lidoEm = Date.now(); }
     st.carregando = false; redraw();
   }
   function precisa() {
-    hidratarCache();
+    hidratarCache();                                     // servidor (resposta do painel) → localStorage → só então o Meta, em segundo plano
     const modo = live() ? 'live' : 'demo';
     if (!st.carregando && (st.deCache || !st.estr || Date.now() - st.lidoEm > VALIDADE || st.modo !== modo)) carregar();
   }
@@ -174,7 +189,7 @@
   // ---------- HTML dentro da célula do nome ----------
   function ctrl(nivel, row) {
     if (!row || !row.id || row.id === '(sem origem)') return '';
-    if (!st.estr) hidratarCache();
+    hidratarCache();
     const it = item(nivel, row.id);
     if (!it) return st.carregando && !st.estr ? '<div class="ger"><span class="ger-load">lendo status…</span></div>' : '';
     const ligado = it.status === 'ACTIVE', mudavel = ['ACTIVE', 'PAUSED'].indexOf(it.status) >= 0;
@@ -190,6 +205,7 @@
     return `<div class="ger" data-ger="wrap">${sw}<span class="badge ${r[1]} ger-st">${esc(r[0])}</span>${orc}${dup}</div>`;
   }
   function info() {
+    hidratarCache();
     if (st.erro && !st.estr) return `<div class="ger-info bad" data-ger="wrap">Não consegui ler status e orçamento do Meta: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></div>`;
     if (!st.estr) return st.carregando ? '<div class="ger-info">Lendo status e orçamentos no Meta…</div>' : '';
     const min = st.lidoEm ? Math.round((Date.now() - st.lidoEm) / 60000) : null;
@@ -258,15 +274,16 @@
     return (v > 0 && ant ? `<p class="muted">De ${brl(ant)} para <b>${brl(v)}</b>${it.orc_tipo === 'total' ? ' no total.' : ' por dia.'}</p>` : '') + alerta + baixo;
   }
   const num = s => { const v = Number(String(s == null ? '' : s).replace(/\s|R\$/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(v) ? v : 0; };
-  function toast(t, tipo) {
+  function toast(t, tipo, ms) {
     let el = document.getElementById('gerToast');
     if (!el) { el = document.createElement('div'); el.id = 'gerToast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.className = 'ger-toast ' + (tipo || 'ok'); el.textContent = t; el.hidden = false;
-    clearTimeout(st.toastT); st.toastT = setTimeout(() => { el.hidden = true; }, 3500);
+    clearTimeout(st.toastT); st.toastT = setTimeout(() => { el.hidden = true; }, ms || 3500);
   }
   async function confirmar() {
     const m = st.modal; if (!m || m.enviando) return;
     const it = item(m.nivel, m.id); if (!it) return fechar();
+    if (m.tipo !== 'dup') return confirmarOtimista(m, it);
     m.enviando = true; m.erro = ''; desenhaModal();
     try {
       if (m.tipo === 'dup') {
@@ -276,31 +293,50 @@
         if (st.modo === 'live') setTimeout(() => carregar(true), 4000);
         return;
       }
-      if (m.tipo === 'status') {
-        const j = await post('ger_status', { conta: it.conta, nivel: m.nivel, id: m.id, status: m.novo });
-        it.status = j.status || m.novo;
-        if (j.efetivo) { it.efetivo = j.efetivo; } else recalcula(st.estr, m.nivel, m.id);
-        if (st.modo === 'live' && m.nivel !== 'anuncio') recalculaFilhosAoVivo(m.nivel, m.id);
-        if (st.modo === 'live') gravarCache(st.estr);
-        fechar(); redraw();
-        toast((NOME[m.nivel][0].toUpperCase() + NOME[m.nivel].slice(1)) + ' ' + (it.status === 'PAUSED' ? 'pausad' : 'ativad') + ART[m.nivel] + ' ✓');
-      } else {
-        const j = await post('ger_orcamento', { conta: it.conta, nivel: m.nivel, id: m.id, valor: m.valor });
-        it.orc = j.orc; if (j.orc_tipo) it.orc_tipo = j.orc_tipo;
-        if (st.modo === 'live') gravarCache(st.estr);
-        fechar(); redraw();
-        toast('Orçamento atualizado: ' + brl(j.orc) + (it.orc_tipo === 'total' ? ' (total)' : '/dia') + ' ✓');
-      }
     } catch (e) { m.enviando = false; m.erro = e.message; desenhaModal(); }
   }
-  // ao vivo: pausar/ativar campanha ou conjunto muda o status efetivo dos filhos; mostra na hora e relê do Meta logo depois
+  // pausar/ativar e orçamento: muda na tela NA HORA, confirma com o Meta por trás; se o Meta recusar, volta como estava e reabre a janela com o erro
+  async function confirmarOtimista(m, it) {
+    if (m.tipo === 'orc' && !(num(m.valor) > 0)) { m.erro = 'Digite um valor maior que zero.'; desenhaModal(); return; }
+    const antes = JSON.parse(JSON.stringify(st.estr)), nomeNivel = NOME[m.nivel][0].toUpperCase() + NOME[m.nivel].slice(1);
+    if (m.tipo === 'status') {
+      it.status = m.novo; it.efetivo = m.novo;
+      if (st.modo !== 'live') recalcula(st.estr, m.nivel, m.id); else if (m.nivel !== 'anuncio') recalculaFilhosAoVivo(m.nivel, m.id);
+    } else { it.orc = Math.round(num(m.valor) * 100) / 100; }
+    st.pendentes++;
+    fechar(); redraw();
+    toast(m.tipo === 'status' ? (m.novo === 'PAUSED' ? 'Pausando…' : 'Ativando…') : 'Mudando orçamento…', 'ok', 8000);
+    try {
+      if (m.tipo === 'status') {
+        const j = await post('ger_status', { conta: it.conta, nivel: m.nivel, id: m.id, status: m.novo });
+        const atual = item(m.nivel, m.id) || it;
+        atual.status = j.status || m.novo;
+        if (j.efetivo) atual.efetivo = j.efetivo;
+        toast(nomeNivel + ' ' + (atual.status === 'PAUSED' ? 'pausad' : 'ativad') + ART[m.nivel] + ' ✓');
+      } else {
+        const j = await post('ger_orcamento', { conta: it.conta, nivel: m.nivel, id: m.id, valor: m.valor });
+        const atual = item(m.nivel, m.id) || it;
+        atual.orc = j.orc; if (j.orc_tipo) atual.orc_tipo = j.orc_tipo;
+        toast('Orçamento atualizado: ' + brl(j.orc) + (atual.orc_tipo === 'total' ? ' (total)' : '/dia') + ' ✓');
+      }
+      st.pendentes = Math.max(0, st.pendentes - 1);
+      if (st.modo === 'live') { gravarCache(st.estr); if (m.tipo === 'status' && m.nivel !== 'anuncio') setTimeout(() => carregar(true), 8000); }
+      redraw();
+    } catch (e) {
+      st.pendentes = Math.max(0, st.pendentes - 1);
+      st.estr = antes; if (st.modo === 'live') marcarReal(st.estr);
+      redraw();
+      toast('Não deu certo, voltei como estava: ' + e.message, 'bad', 7000);
+      if (!st.modal) abrir(Object.assign({}, m, { enviando: false, erro: e.message }));
+    }
+  }
+  // ao vivo: pausar/ativar campanha ou conjunto muda o status efetivo dos filhos; mostra na hora (a releitura do Meta vem depois)
   function recalculaFilhosAoVivo(nivel, id) {
     const e = st.estr, pausado = e[MAPA[nivel]][id].status === 'PAUSED', marca = nivel === 'campanha' ? 'CAMPAIGN_PAUSED' : 'ADSET_PAUSED';
     const filhos = [];
     if (nivel === 'campanha') Object.keys(e.conjuntos).forEach(k => { if (e.conjuntos[k].campanha === id) filhos.push(e.conjuntos[k]); });
     Object.keys(e.anuncios).forEach(k => { const a = e.anuncios[k]; if ((nivel === 'campanha' && a.campanha === id) || (nivel === 'conjunto' && a.conjunto === id)) filhos.push(a); });
     filhos.forEach(f => { if (f.status !== 'ACTIVE') return; if (pausado) f.efetivo = marca; else if (f.efetivo === marca) f.efetivo = 'ACTIVE'; });
-    setTimeout(() => carregar(true), 8000);
   }
 
   // ---------- eventos ----------
@@ -338,10 +374,11 @@
     if (e.key === 'Escape' && !st.modal.enviando) fechar();
     if (e.key === 'Enter' && e.target && (e.target.id === 'gerValor' || e.target.id === 'gerNome')) { e.preventDefault(); if (st.modal.tipo !== 'dup' || podeDup(st.modal)) confirmar(); }
   });
-  document.addEventListener('rhm:data', () => {   // dados novos: relê status; já hidrata o cache e busca em segundo plano
-    if (st.estr && Date.now() - st.lidoEm > 60000) st.lidoEm = 0;
-    if (live() && !st.carregando && (st.deCache || !st.estr)) { hidratarCache(); carregar(); }
+  document.addEventListener('rhm:data', () => {   // dados novos do painel: já trazem o status guardado no servidor; só busca se não veio nada ou está velho
+    const novo = adotarServidor();
+    if (novo) redraw();
+    if (live() && !st.carregando && (st.deCache || !st.estr || Date.now() - st.lidoEm > VALIDADE)) { hidratarCache(); carregar(); }
   });
 
-  window.GER = { ctrl, info, precisa, carregar, item, thumb: id => { const a = item('anuncio', id); return (a && a.thumb) || ''; }, _st: st, _fechar: fechar };
+  window.GER = { ctrl, info, precisa, carregar, item, adotarServidor, thumb: id => { const a = item('anuncio', id); return (a && a.thumb) || ''; }, _st: st, _fechar: fechar };
 })();

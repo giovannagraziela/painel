@@ -4,7 +4,7 @@
  * Estratégia: HTML/JS/CSS e a checagem de versão vão na rede primeiro (com prazo curto; se falhar ou atrasar, usa o cache).
  * Assim o app instalado não fica preso numa versão velha. Offline continua funcionando (cai no cache).
  */
-const VERSION = 'v1.8.1-cdff755176';
+const VERSION = 'v1.8.2-4901ae6633';
 const SHELL_CACHE = 'rastreador-shell-' + VERSION;
 const DATA_CACHE = 'rastreador-dados';            // dados ao vivo (sobrevivem a trocas de versão)
 const PRAZO_REDE = 3000;                          // ms: se a rede atrasar, abre o que já está no cache
