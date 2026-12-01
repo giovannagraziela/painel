@@ -10,8 +10,10 @@
   const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const n0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
   const n2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const money = v => v == null ? '—' : brl.format(v).replace(/\u00a0/g, ' ');
+  const MO = window.MOEDA;
+  const money = v => v == null ? '—' : (MO ? MO.fmt(v) : brl.format(v).replace(/\u00a0/g, ' '));   // R$ ou US$ (seletor de moeda)
   const moneyC = v => { // compacto p/ eixos
+    if (MO) return MO.fmtCurto(v);
     const a = Math.abs(v); return a >= 1000 ? 'R$ ' + n2.format(v / 1000).replace(',00', '') + ' mil' : 'R$ ' + n0.format(v);
   };
   const num = v => v == null ? '—' : n0.format(v);
@@ -48,12 +50,51 @@
   function endpoint() { return LS.get(K_END) || CFG.endpoint || ''; }
   function isLive() { return !!(endpoint() && LS.get(K_KEY)); }
   async function loadDemo() { const r = await fetch('data/demo.json', { cache: 'no-store' }); if (!r.ok) throw new Error('Não achei data/demo.json'); return r.json(); }
-  async function loadLive(ep, key) {
+  async function loadLive(ep, key, guardar) {
     const u = ep + (ep.includes('?') ? '&' : '?') + 'action=dashboard&days=90&key=' + encodeURIComponent(key);
+    const t0 = Date.now();
     let r; try { r = await fetch(u, { cache: 'no-store', redirect: 'follow' }); } catch (e) { throw new Error('rede'); }
-    let j; try { j = await r.json(); } catch (e) { throw new Error('resposta'); }
+    let txt = '', j; try { txt = await r.text(); j = JSON.parse(txt); } catch (e) { throw new Error('resposta'); }
     if (!j.ok) throw new Error(j.erro === 'chave' ? 'chave' : 'resposta');
-    return j;
+    S.redeMs = Date.now() - t0;
+    if (guardar && !j.__offline) salvarPainel(ep + '|' + key, txt);
+    return C.decodificar(j);
+  }
+  // ---------- última resposta salva no aparelho (o app abre com ela na hora e atualiza por trás) ----------
+  const K_PAINEL = 'rhm_painel_salvo';
+  const hashTxt = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  function idb(modo, fn) {
+    return new Promise((ok, falha) => {
+      if (!window.indexedDB) return falha(new Error('sem idb'));
+      const rq = indexedDB.open('rastreador', 1);
+      rq.onupgradeneeded = () => { try { rq.result.createObjectStore('kv'); } catch (e) {} };
+      rq.onerror = () => falha(rq.error);
+      rq.onsuccess = () => { try { const tx = rq.result.transaction('kv', modo), st = tx.objectStore('kv'), q = fn(st); tx.oncomplete = () => ok(q && q.result); tx.onerror = () => falha(tx.error); } catch (e) { falha(e); } };
+    });
+  }
+  function salvarPainel(ep, txt) {
+    const reg = JSON.stringify({ ep: hashTxt(ep), em: Date.now(), txt });
+    try { localStorage.setItem(K_PAINEL, reg); try { idb('readwrite', st => st.delete(K_PAINEL)).catch(() => {}); } catch (e) {} return; } catch (e) { /* cheio: vai para o IndexedDB */ }
+    try { localStorage.removeItem(K_PAINEL); } catch (e) {}
+    idb('readwrite', st => st.put(reg, K_PAINEL)).catch(() => {});
+  }
+  async function lerPainel(ep) {
+    let reg = null;
+    try { reg = localStorage.getItem(K_PAINEL); } catch (e) {}
+    if (!reg) { try { reg = await idb('readonly', st => st.get(K_PAINEL)); } catch (e) { reg = null; } }
+    if (!reg) return null;
+    try { const o = JSON.parse(reg); if (o.ep !== hashTxt(ep) || !o.txt) return null; const j = JSON.parse(o.txt); if (!j || !j.ok) return null; j.__salvoEm = o.em; return C.decodificar(j); } catch (e) { return null; }
+  }
+  /** Abertura do app: mostra na hora o último painel salvo (com status/orçamento), antes da rede responder. */
+  async function abrirDoSalvo() {
+    if (!isLive() || S.data) return false;
+    const j = await lerPainel(endpoint() + '|' + LS.get(K_KEY));
+    if (!j || S.data) return false;
+    S.data = MO ? MO.aplicar(j) : j; S.mode = 'live'; S.error = ''; S.doSalvo = true;
+    ucNormaliza(S.data);
+    chrome(); render(true);
+    document.dispatchEvent(new Event('rhm:data'));
+    return true;
   }
   function erroTexto(m) {
     return m === 'chave' ? 'Chave incorreta (confira a DASHBOARD_KEY nas Propriedades do script).'
@@ -96,8 +137,10 @@
       if (!j.ok) throw new Error(j.mensagem || erroTexto(j.erro || 'resposta'));
       if (j.gasto_atualizado_em && S.data) S.data.gasto_atualizado_em = j.gasto_atualizado_em;
       await carregar(true);
+      if (j.aviso) { S.avisoRede = j.aviso; chrome(); }       // Meta limitando: aviso discreto, sem erro vermelho
     } catch (e) {
-      S.error = erroTexto(e.message);
+      if (S.data && S.mode === 'live') S.avisoRede = 'Não consegui atualizar agora: ' + erroTexto(e.message).replace(/\.$/, '');   // continua com os dados que já estão na tela
+      else S.error = erroTexto(e.message);
       b.classList.remove('spin');
       chrome(); render(true);
     }
@@ -107,12 +150,17 @@
     if (S._carregando) return;
     S._carregando = true;
     const b = $('#btnRefresh'); b.classList.add('spin');
+    if (S.data) chrome();                                    // "atualizando…" enquanto busca (os dados salvos continuam na tela)
     try {
-      if (isLive()) { S.data = await loadLive(endpoint(), LS.get(K_KEY)); S.mode = 'live'; S.error = ''; }
-      else { S.data = await loadDemo(); S.mode = 'demo'; S.error = ''; }
+      if (isLive()) { const j = await loadLive(endpoint(), LS.get(K_KEY), true); S.data = MO ? MO.aplicar(j) : j; S.mode = 'live'; S.error = ''; S.doSalvo = false; S.avisoRede = ''; }
+      else { S.data = await loadDemo(); S.mode = 'demo'; S.error = ''; S.doSalvo = false; }
     } catch (e) {
-      S.error = erroTexto(e.message);
-      if (!S.data) { try { S.data = await loadDemo(); S.mode = 'demo'; } catch (e2) {} }
+      if (e.message === 'chave') { S.data = null; S.doSalvo = false; try { localStorage.removeItem(K_PAINEL); } catch (e2) {} idb('readwrite', st => st.delete(K_PAINEL)).catch(() => {}); }
+      if (isLive() && S.data && S.mode === 'live') S.avisoRede = erroTexto(e.message);   // sem rede: fica com os dados salvos (aviso discreto)
+      else {
+        S.error = erroTexto(e.message);
+        if (!S.data) { try { S.data = await loadDemo(); S.mode = 'demo'; } catch (e2) {} }
+      }
     }
     b.classList.remove('spin');
     S._carregando = false;
@@ -152,8 +200,18 @@
       foot += 'Atualizado em ' + S.data.gerado_em.replace(/^(\d{4})-(\d\d)-(\d\d) /, '$3/$2/$1 às ') + ' (' + (S.data.tz || 'America/Sao_Paulo') + ')';
       const ha = !demo && S.data.gasto_atualizado_em ? haTempo(S.data.gasto_atualizado_em) : '';
       if (ha) foot += ' · Gasto atualizado ' + ha;
+      if (!demo && MO && MO.cod() === 'USD') foot += ' · Valores em US$ (' + MO.rotulo() + ')';
     }
     $('#foot').textContent = foot;
+    // aviso no topo: dados salvos no aparelho enquanto atualiza / sem conexão
+    let sv = $('#salvoInfo');
+    if (!sv) { sv = document.createElement('div'); sv.id = 'salvoInfo'; sv.className = 'salvo-info'; const f = $('#filters'); if (f && f.parentNode) f.parentNode.insertBefore(sv, f.nextSibling); }
+    const salvoMin = S.data && S.data.__salvoEm ? Math.max(0, Math.round((Date.now() - S.data.__salvoEm) / 60000)) : null;
+    const txtSalvo = S.doSalvo && S._carregando ? '⏳ Mostrando os dados de ' + (salvoMin == null ? 'antes' : salvoMin < 1 ? 'agora há pouco' : 'há ' + salvoMin + ' min') + ' · atualizando…'
+      : S.avisoRede ? (/^(O |Não |Já )/.test(S.avisoRede) ? 'ℹ️ ' + S.avisoRede : '📴 Não consegui atualizar agora (' + S.avisoRede.replace(/\.$/, '') + '). Mostrando os últimos dados salvos.') : '';
+    sv.textContent = txtSalvo; sv.hidden = !txtSalvo;
+    const ms = $('#moedaSeg');
+    if (ms) { ms.hidden = demo && !(MO && MO.taxa() > 0); ms.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.moeda === (MO ? MO.cod() : 'BRL')); b.disabled = b.dataset.moeda === 'USD' && !(MO && MO.taxa() > 0); b.title = b.dataset.moeda === 'USD' ? (MO ? MO.rotulo() : '') : 'Reais'; }); }
     document.querySelectorAll('#presetSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === ui.preset));
     $('#customBox').hidden = ui.preset !== 'custom';
     const r = rng(); $('#dIni').value = ui.ini || r.ini; $('#dFim').value = ui.fim || r.fim;
@@ -514,8 +572,12 @@
 
   // ---------- render ----------
   const TITLES = { campanhas: ['Campanhas', 'clique numa linha para ver os conjuntos'], conjuntos: ['Conjuntos de anúncios', 'clique numa linha para ver os anúncios'], anuncios: ['Anúncios', 'quais criativos dão lucro'] };
+  // celular: a página rola dentro de .main (a barra de baixo fica fora da área rolável e não "flutua" no iPhone)
+  const rolador = () => (window.matchMedia && matchMedia('(max-width:860px)').matches ? $('.main') : null);
+  const getY = () => { const el = rolador(); return el ? el.scrollTop : window.scrollY; };
+  const setY = y => { const el = rolador(); if (el) el.scrollTop = y; else window.scrollTo(0, y); };
   function render(keepScroll) {
-    const y = window.scrollY; setCharts(); const v = $('#view');
+    const y = getY(); setCharts(); const v = $('#view');
     if (!S.data) { v.innerHTML = '<div class="loading">Carregando…</div>'; return; }
     let html = '';
     if (S.error) html += `<div class="card" style="border-color:rgba(255,93,115,.5)"><b class="neg">Não foi possível carregar os dados ao vivo.</b><div class="muted" style="margin-top:4px">${esc(S.error)} Mostrando dados de exemplo por enquanto. <a href="#" id="lnkCfg" style="color:var(--acc)">Abrir configuração</a></div></div>`;
@@ -528,15 +590,16 @@
     if (R === 'subir' && window.SUBIR) window.SUBIR.mount();
     if (R === 'automacao' && window.AUTO) window.AUTO.mount();
     if (R === 'criativos' && window.CRIATIVOS) window.CRIATIVOS.mount();
-    if (keepScroll) window.scrollTo(0, y);
+    if (keepScroll) setY(y);
   }
 
   // ---------- eventos ----------
-  function route() { const h = (location.hash || '#/visao').replace('#/', ''); S.route = ROUTES.some(r => r[0] === h) ? h : 'visao'; S.metAberto = false; window.scrollTo(0, 0); if (S.data) { chrome(); render(); } }
+  function route() { const h = (location.hash || '#/visao').replace('#/', ''); S.route = ROUTES.some(r => r[0] === h) ? h : 'visao'; S.metAberto = false; setY(0); if (S.data) { chrome(); render(); } }
   window.addEventListener('hashchange', route);
   document.addEventListener('click', e => {
     const t = e.target;
     if (t.closest('[data-ger]')) return;                     // botões de pausar/orçamento (js/gerenciar.js): não abrem a linha
+    const mb = t.closest('#moedaSeg button'); if (mb && MO) { MO.set(mb.dataset.moeda); if (S.data && S.mode === 'live') S.data = MO.aplicar(S.data); chrome(); if (S.data) render(true); document.dispatchEvent(new Event('rhm:moeda')); return; }
     const pb = t.closest('#presetSeg button'); if (pb) { ui.preset = pb.dataset.p; if (ui.preset === 'custom' && !ui.ini) { const r = C.range('7d', hoje()); ui.ini = r.ini; ui.fim = r.fim; } saveUi(); chrome(); render(true); return; }
     const ma = t.closest('[data-ma]');
     if (ma) {
@@ -613,9 +676,22 @@
 
   // ponte para js/pwa.js
   window.RHM = { data: () => S.data, endpoint, key: () => LS.get(K_KEY), cfg: CFG, route: () => S.route, render: () => { if (S.data) render(true); },
-    periodo: () => rng(), filtrado: (extra) => flt(rng(), extra), filtrar: (r, extra) => flt(r, extra), hoje: () => hoje(), live: () => isLive() };
+    periodo: () => rng(), filtrado: (extra) => flt(rng(), extra), filtrar: (r, extra) => flt(r, extra), hoje: () => hoje(), live: () => isLive(),
+    setY, getY, moeda: () => (MO ? MO.cod() : 'BRL') };
 
-  // início
-  chartDefaults(); route(); carregar();
+  // altura real da tela no iPhone (a barra de baixo fica presa no fim, mesmo depois do teclado / de voltar ao app)
+  function ajustarAltura() {
+    const h = window.innerHeight || document.documentElement.clientHeight;
+    if (h) document.documentElement.style.setProperty('--app-h', h + 'px');
+    if (rolador() && (window.scrollY || document.documentElement.scrollTop)) window.scrollTo(0, 0);   // iOS às vezes deixa a página "deslocada"
+  }
+  ajustarAltura();
+  ['resize', 'orientationchange', 'pageshow', 'focusout'].forEach(ev => window.addEventListener(ev, () => setTimeout(ajustarAltura, 60)));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => setTimeout(ajustarAltura, 60));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(ajustarAltura, 60); });
+
+  // início: 1) último painel salvo na hora  2) uma requisição só ao servidor, por trás
+  chartDefaults(); route();
+  carregar(); abrirDoSalvo().catch(() => false);
   if (CFG.atualizarACadaMin > 0) setInterval(() => { if (isLive() && !document.hidden && S.route !== 'subir' && S.route !== 'automacao') carregar(true); }, CFG.atualizarACadaMin * 60000);
 })();

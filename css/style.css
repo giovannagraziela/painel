@@ -158,7 +158,11 @@ dialog input{display:block;width:100%;margin-top:5px}
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.two.eq{grid-template-columns:1fr}.today{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:860px){
   .side{display:none}
-  .main{padding:0 max(14px,var(--sar)) calc(92px + var(--sab)) max(14px,var(--sal))}
+  /* v1.9: celular = tela fixa (altura real) com o conteúdo rolando dentro de .main e a barra de abas sempre no fim, fora da rolagem */
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  body{min-height:0}
+  .app{flex-direction:column;height:100vh;height:100dvh;height:var(--app-h,100dvh);min-height:0;overflow:hidden}
+  .main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;padding:0 max(14px,var(--sar)) 18px max(14px,var(--sal))}
   input,select{font-size:16px}
   .top{padding-top:calc(12px + var(--sat))}
   .mobile-brand{display:flex}
@@ -173,7 +177,7 @@ dialog input{display:block;width:100%;margin-top:5px}
   .view-title{display:block}
   .kpi .val{font-size:22px}
   .card{padding:14px}
-  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(10,13,21,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 2px calc(6px + var(--sab))}
+  .tabbar{display:flex;position:relative;flex:0 0 auto;z-index:30;background:rgba(10,13,21,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 2px calc(6px + var(--sab))}
   .tabbar a{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--mut);text-decoration:none;font-size:9.5px;font-weight:600;padding:5px 1px;border-radius:10px;white-space:nowrap}
   .tabbar a svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
   .tabbar a.on{color:#fff;background:rgba(124,131,255,.18)}
@@ -572,3 +576,20 @@ html.ger-travado body{overflow:hidden}
 .au-aviso{position:sticky;top:8px;z-index:20;background:#163a2c;border:1px solid rgba(46,230,160,.45);color:#c8ffe6;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:14px}
 @media (max-width:520px){.au-cond{grid-template-columns:22px 1fr 1fr;}.au-cond .au-val{grid-column:2/3}.au-cond .au-x{grid-column:3/4;justify-self:start}.au-grid2,.au-modos{grid-template-columns:1fr}.au-meta{flex-wrap:wrap}.au-meta .au-rs{width:100%}}
 @media (max-width:520px){.rs-seg button,.cr-seg button{padding:7px 10px}}
+
+/* v1.9: dados salvos no aparelho / moeda */
+.salvo-info{margin:4px 0 2px;padding:6px 10px;border-radius:10px;background:rgba(124,131,255,.10);border:1px solid rgba(124,131,255,.28);color:var(--mut);font-size:12px}
+.salvo-info[hidden]{display:none}
+.moeda-seg[hidden]{display:none}
+.moeda-seg button{padding:7px 10px}
+.moeda-seg button:disabled{opacity:.45;cursor:not-allowed}
+.aviso-discreto{color:var(--mut);font-size:12px;margin:4px 0}
+.moeda-conta{color:var(--amber);font-size:11.5px;font-weight:600}
+/* v1.9: subir em várias contas */
+.sb-extras{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding-top:10px;border-top:1px dashed var(--line2)}
+.sb-extra{padding:8px 10px;border:1px solid var(--line);border-radius:12px}
+.sb-extra.on{border-color:rgba(124,131,255,.45);background:rgba(124,131,255,.06)}
+.sb-extra .sb-3{margin-top:8px}
+.sb-contas{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.sb-conta-res{font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sb-conta-res .sb-erro{flex-basis:100%}

@@ -27,7 +27,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="description" content="Painel de vendas Hotmart + Meta Ads: gasto, receita, lucro e ROAS por campanha, conjunto e anúncio.">
   <title>Rastreador — Hotmart + Meta Ads</title>
-  <link rel="stylesheet" href="css/style.css?v=v1.8.2-4901ae6633">
+  <link rel="stylesheet" href="css/style.css?v=v1.9.0-52cb13a7bf">
 </head>
 <body>
 <div id="toast" class="toast" role="status" hidden><span id="toastMsg"></span><button type="button" class="btn primary" id="toastBtn">Atualizar</button></div>
@@ -60,6 +60,7 @@
           <input type="date" id="dIni" aria-label="Data inicial"><span>até</span><input type="date" id="dFim" aria-label="Data final">
         </div>
         <label class="sel"><span>Campanha</span><select id="campSel"></select></label>
+        <div class="seg moeda-seg" id="moedaSeg" role="group" aria-label="Moeda dos valores"><button type="button" data-moeda="BRL" class="on">R$</button><button type="button" data-moeda="USD">US$</button></div>
         <span class="range-label" id="rangeLabel"></span>
       </div>
       <div class="chips" id="chips"></div>
@@ -99,17 +100,18 @@
   </form>
 </dialog>
 
-<script src="config.js?v=v1.8.2-4901ae6633"></script>
-<script src="vendor/chart.umd.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/calc.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/ia.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/contas.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/subir.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/gerenciar.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/resumo.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/criativos.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/auto.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/app.js?v=v1.8.2-4901ae6633"></script>
-<script src="js/pwa.js?v=v1.8.2-4901ae6633"></script>
+<script src="config.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="vendor/chart.umd.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/moeda.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/calc.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/ia.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/contas.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/subir.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/gerenciar.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/resumo.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/criativos.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/auto.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/app.js?v=v1.9.0-52cb13a7bf"></script>
+<script src="js/pwa.js?v=v1.9.0-52cb13a7bf"></script>
 </body>
 </html>

@@ -146,6 +146,7 @@
     return out;
   }
   function atencaoBrl(v) {
+    if (root.MOEDA && root.MOEDA.cod && root.MOEDA.cod() !== 'BRL') return (r2(v) < 0 ? '−' : '') + root.MOEDA.fmt(Math.abs(r2(v)));
     const n = r2(v), neg = n < 0, a = Math.abs(n).toFixed(2).split('.');
     a[0] = a[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     return (neg ? '−' : '') + 'R$ ' + a[0] + ',' + a[1];
@@ -299,6 +300,21 @@
       analisadas: candidatas, periodo: r };
   }
 
-  root.Calc = { r2, addDays, diffDays, dayToDate, range, previous, filter, totals, byLevel, byDay, byHour, byWeekday, campaigns, semOrigem, atencao, atencaoCfg, ATENCAO_PADRAO, atencaoBrl, atencaoPct };
+  /** v1.9: o servidor manda o gasto compacto (colunas + nomes à parte, ~70% menor). Volta para a lista de objetos de sempre. */
+  function decodificar(d) {
+    if (!d || d.gasto_fmt !== 2 || !Array.isArray(d.gasto_cols)) return d;
+    const cols = d.gasto_cols, nm = d.gasto_nomes || { c: {}, s: {}, a: {} };
+    d.gasto = (d.gasto || []).map(row => {
+      const o = {}; cols.forEach((k, i) => { o[k] = row[i]; });
+      ['campaign_id', 'adset_id', 'ad_id'].forEach(k => { o[k] = String(o[k] == null ? '' : o[k]); });
+      o.campanha = (nm.c || {})[o.campaign_id] || ''; o.conjunto = (nm.s || {})[o.adset_id] || ''; o.anuncio = (nm.a || {})[o.ad_id] || '';
+      if (o.gasto_orig == null) delete o.gasto_orig; if (o.moeda == null) delete o.moeda;
+      return o;
+    });
+    delete d.gasto_fmt; delete d.gasto_cols; delete d.gasto_nomes;
+    return d;
+  }
+
+  root.Calc = { decodificar, r2, addDays, diffDays, dayToDate, range, previous, filter, totals, byLevel, byDay, byHour, byWeekday, campaigns, semOrigem, atencao, atencaoCfg, ATENCAO_PADRAO, atencaoBrl, atencaoPct };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : (typeof module !== 'undefined' ? module.exports = {} : this));

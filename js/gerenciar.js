@@ -8,8 +8,18 @@
   const live = () => !!(R().endpoint && R().endpoint() && R().key && R().key());
   const redraw = () => { if (R().render) R().render(); };
   const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // orçamento é SEMPRE na moeda da conta de anúncios (é o que o Meta usa e o que é enviado). Se a exibição for outra, mostra "≈" ao lado.
+  const MO = () => window.MOEDA;
+  const moedaConta = it => { const c = it && st.estr && st.estr.contas && st.estr.contas[it.conta]; return String((c && c.moeda) || 'BRL').toUpperCase(); };
+  const simbConta = it => (MO() ? MO().simb(moedaConta(it)) : (moedaConta(it) === 'BRL' ? 'R$' : moedaConta(it)));
+  const orcFmt = (v, it) => (MO() ? MO().fmt(Number(v || 0), moedaConta(it)) : brl(v));
+  function orcAprox(v, it) {
+    const m = MO(); if (!m || !(v > 0)) return '';
+    const mc = moedaConta(it), exib = m.cod(); if (mc === exib || !(m.taxa() > 0) || ['BRL', 'USD'].indexOf(mc) < 0) return '';
+    return ' ≈ ' + m.fmt(m.daConta(v, mc));
+  }
   const espera = ms => new Promise(r => setTimeout(r, ms));
-  const VALIDADE = 6 * 60000;                 // o servidor guarda status/orçamento a cada 5 min; o app só pede de novo se o que tem passou de 6 min
+  const VALIDADE = 12 * 60000;                // o servidor relê status/orçamento a cada 5 min e já manda junto com o painel; só pede à parte se passou de 12 min (gatilho parado)
   const MAPA = { campanha: 'campanhas', conjunto: 'conjuntos', anuncio: 'anuncios' };
   const NOME = { campanha: 'campanha', conjunto: 'conjunto', anuncio: 'anúncio' };
   const ART = { campanha: 'a', conjunto: 'o', anuncio: 'o' };
@@ -18,7 +28,7 @@
     IN_PROCESS: ['Processando', 'warn'], WITH_ISSUES: ['Com problemas', 'bad'], PENDING_REVIEW: ['Em análise', 'warn'], DISAPPROVED: ['Reprovad{a}', 'bad'],
     PREAPPROVED: ['Pré-aprovad{a}', 'warn'], PENDING_BILLING_INFO: ['Pagamento pendente', 'bad'], ARCHIVED: ['Arquivad{a}', 'gray'], DELETED: ['Excluíd{a}', 'gray']
   };
-  const st = { estr: null, lidoEm: 0, carregando: false, erro: '', modo: '', modal: null, toastT: 0, deCache: false, pendentes: 0, ultServ: null };
+  const st = { estr: null, lidoEm: 0, carregando: false, erro: '', aviso: '', modo: '', modal: null, toastT: 0, deCache: false, pendentes: 0, ultServ: null };
   const LS_ESTR = 'rhm_ger_estrutura';
 
   // cache por conta (dentro de cada planilha/URL): os botões aparecem na hora, depois atualizam com o Meta
@@ -168,11 +178,15 @@
     if (st.estr) redraw();                               // mostra "atualizando…"
     try {
       const j = await post('ger_estrutura', forcar ? { ao_vivo: true } : {});   // sem forçar: o servidor devolve o que guardou (na hora)
+      st.aviso = j.aviso || '';                            // Meta ocupado/limite: o servidor devolve o último status salvo + um aviso
       if (!st.pendentes) {                                 // uma mudança sua ainda indo pro Meta: não sobrescreve com dado velho
         st.modo = modo; st.estr = j; st.lidoEm = (modo === 'live' && Date.parse(j.lido_em)) || Date.now(); st.deCache = false;
         if (modo === 'live') { marcarReal(j); gravarCache(j); }
       }
-    } catch (e) { st.erro = e.message; if (!st.estr) st.lidoEm = Date.now(); }
+    } catch (e) {
+      if (st.estr) { st.aviso = 'Não consegui atualizar agora; mostrando o último status salvo.'; st.erro = ''; }   // sem vermelho: os botões continuam valendo
+      else { st.erro = e.message; st.lidoEm = Date.now(); }
+    }
     st.carregando = false; redraw();
   }
   function precisa() {
@@ -197,7 +211,7 @@
     const sw = mudavel ? `<button type="button" class="ger-sw ${ligado ? 'on' : ''}" role="switch" aria-checked="${ligado}" data-ger="status" data-lv="${nivel}" data-id="${esc(row.id)}" title="${ligado ? 'Pausar' : 'Ativar'} ${NOME[nivel]}" aria-label="${ligado ? 'Pausar' : 'Ativar'} ${NOME[nivel]}"><i></i></button>` : '';
     let orc = '';
     if (nivel !== 'anuncio') {
-      if (it.orc_tipo) orc = `<button type="button" class="ger-orc" data-ger="orc" data-lv="${nivel}" data-id="${esc(row.id)}" title="Mudar orçamento">${brl(it.orc)}<small>${it.orc_tipo === 'total' ? ' total' : '/dia'}</small> <span aria-hidden="true">✎</span></button>`;
+      if (it.orc_tipo) orc = `<button type="button" class="ger-orc" data-ger="orc" data-lv="${nivel}" data-id="${esc(row.id)}" title="Mudar orçamento (na moeda da conta: ${moedaConta(it)})${esc(orcAprox(it.orc, it))}">${orcFmt(it.orc, it)}<small>${it.orc_tipo === 'total' ? ' total' : '/dia'}</small> <span aria-hidden="true">✎</span></button>`;
       else if (nivel === 'campanha') orc = '<span class="ger-nota">orçamento nos conjuntos</span>';
       else orc = '<span class="ger-nota">orçamento na campanha</span>';
     }
@@ -212,7 +226,8 @@
     const erros = (st.estr.erros || []).length ? ' · ⚠ ' + esc(st.estr.erros.join(' · ')) : '';
     const quando = st.carregando ? '' : (min == null ? 'do último uso' : (min < 1 ? 'agora há pouco' : 'há ' + min + ' min'));
     const acao = st.carregando ? '<span class="ger-atz">atualizando…</span>' : '<button type="button" class="ger-link" data-ger="recarregar">⟳ reler</button>';
-    const errLinha = st.erro ? ` <span class="ger-info-err">Não atualizei: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></span>` : '';
+    const errLinha = st.erro ? ` <span class="ger-info-err">Não atualizei: ${esc(st.erro)} <button type="button" class="ger-link" data-ger="recarregar">Tentar de novo</button></span>`
+      : st.aviso && !st.carregando ? ` <span class="aviso-discreto">· ${esc(st.aviso)}</span>` : '';
     return `<div class="ger-info" data-ger="wrap">${st.modo === 'live' ? '' : '<b>Exemplo:</b> pausar e mudar orçamento são simulados. '}Status e orçamento do Meta ${quando} ${acao}${erros}${errLinha}</div>`;
   }
 
@@ -234,7 +249,7 @@
       if (m.feito) {
         const f = m.feito;
         corpo = `<h3>✅ Cópia criada${f.status === 'PAUSED' ? ' (pausada)' : ' e ATIVA'}</h3><p class="ger-nome">${esc(f.nome)}</p>
-          <p class="muted">${f.conjuntos} conjunto(s) e ${f.anuncios} anúncio(s) copiados${f.orcamento ? ' · orçamento ' + brl(f.orcamento) + (f.orcamento_em === 'conjuntos' ? ' em cada conjunto' : ' na campanha') : ' · mesmo orçamento da original'}.</p>
+          <p class="muted">${f.conjuntos} conjunto(s) e ${f.anuncios} anúncio(s) copiados${f.orcamento ? ' · orçamento ' + orcFmt(f.orcamento, it) + (f.orcamento_em === 'conjuntos' ? ' em cada conjunto' : ' na campanha') : ' · mesmo orçamento da original'}.</p>
           ${f.status === 'PAUSED' ? '<p class="muted">Confira no Gerenciador de Anúncios e ative quando quiser (ou pelo botão aqui no painel, quando ela aparecer na tabela).</p>' : ''}
           ${f.link ? `<p><a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Abrir no Gerenciador de Anúncios ↗</a></p>` : ''}
           <p class="ct-fine">A campanha nova só aparece nas tabelas do painel depois que começar a gastar.</p>`;
@@ -242,16 +257,16 @@
         corpo = `<h3>📋 Duplicar campanha</h3><p class="ger-nome">${nome}</p>
           <p class="muted">Cria uma cópia com <b>todos os conjuntos e anúncios</b>. Ela nasce <b>pausada</b> para você conferir antes de gastar.</p>
           <label class="ger-campo">Nome da cópia<input id="gerNome" type="text" autocomplete="off" maxlength="200" value="${esc(m.nome)}" ${m.enviando ? 'disabled' : ''}></label>
-          <label class="ger-campo">Novo orçamento ${it.orc_tipo === 'total' ? 'total' : 'diário'} (R$) <small class="muted">opcional</small><input id="gerValor" type="text" inputmode="decimal" autocomplete="off" placeholder="em branco = mesmo da original" value="${esc(m.valor)}" ${m.enviando ? 'disabled' : ''}></label>
-          <p class="ct-fine">${it.orc_tipo ? 'O orçamento vale para a campanha (atual: ' + brl(it.orc) + (it.orc_tipo === 'total' ? ' total' : '/dia') + ').' : 'O orçamento está nos conjuntos: o valor novo vale para <b>cada</b> conjunto copiado.'}</p>
+          <label class="ger-campo">Novo orçamento ${it.orc_tipo === 'total' ? 'total' : 'diário'} (${simbConta(it)}${moedaConta(it) !== 'BRL' ? ' — moeda da conta' : ''}) <small class="muted">opcional</small><input id="gerValor" type="text" inputmode="decimal" autocomplete="off" placeholder="em branco = mesmo da original" value="${esc(m.valor)}" ${m.enviando ? 'disabled' : ''}></label>
+          <p class="ct-fine">${it.orc_tipo ? 'O orçamento vale para a campanha (atual: ' + orcFmt(it.orc, it) + (it.orc_tipo === 'total' ? ' total' : '/dia') + ').' : 'O orçamento está nos conjuntos: o valor novo vale para <b>cada</b> conjunto copiado.'}</p>
           <label class="ger-check"><input id="gerAtiva" type="checkbox" ${m.ativa ? 'checked' : ''} ${m.enviando ? 'disabled' : ''}> Criar já <b>ativa</b> (começa a gastar na hora)</label>
           <div id="gerPrev">${prevDup(m)}</div>`;
       }
     } else {
       const min = minConta(it), ant = it.orc || 0;
       corpo = `<h3>💰 Orçamento ${it.orc_tipo === 'total' ? 'total' : 'diário'} d${ART[m.nivel]} ${NOME[m.nivel]}</h3><p class="ger-nome">${nome}</p>
-        <p class="muted">Atual: <b>${brl(ant)}${it.orc_tipo === 'total' ? ' (total)' : '/dia'}</b>${min && it.orc_tipo === 'diario' ? ' · mínimo da conta: ' + brl(min) + '/dia' : ''}</p>
-        <label class="ger-campo">Novo valor (R$)<input id="gerValor" type="text" inputmode="decimal" autocomplete="off" value="${esc(m.valor)}" ${m.enviando ? 'disabled' : ''}></label>
+        <p class="muted">Atual: <b>${orcFmt(ant, it)}${it.orc_tipo === 'total' ? ' (total)' : '/dia'}</b>${esc(orcAprox(ant, it))}${min && it.orc_tipo === 'diario' ? ' · mínimo da conta: ' + orcFmt(min, it) + '/dia' : ''}</p>
+        <label class="ger-campo">Novo valor (${simbConta(it)}${moedaConta(it) !== 'BRL' ? ' — <span class="moeda-conta">moeda da conta, ' + moedaConta(it) + '</span>' : ''})<input id="gerValor" type="text" inputmode="decimal" autocomplete="off" value="${esc(m.valor)}" ${m.enviando ? 'disabled' : ''}></label>
         <div id="gerPrev">${prevOrc(m, it)}</div>`;
     }
     const pode = m.tipo === 'status' || (m.tipo === 'dup' ? podeDup(m) : num(m.valor) > 0);
@@ -270,10 +285,10 @@
   function prevOrc(m, it) {
     const v = num(m.valor), ant = it.orc || 0, dif = ant ? (v - ant) / ant : 0, min = minConta(it);
     const alerta = v > 0 && ant && Math.abs(dif) >= 0.2 ? `<p class="ger-alerta">⚠ Mudança de ${dif > 0 ? '+' : ''}${Math.round(dif * 100)}%. Mudanças grandes no orçamento podem fazer o Meta voltar para a <b>fase de aprendizado</b>. O ideal é mudar até ~20% por vez.</p>` : '';
-    const baixo = v > 0 && it.orc_tipo === 'diario' && min && v < min ? `<p class="ger-alerta bad">O mínimo diário desta conta é ${brl(min)}. O Meta deve recusar.</p>` : '';
-    return (v > 0 && ant ? `<p class="muted">De ${brl(ant)} para <b>${brl(v)}</b>${it.orc_tipo === 'total' ? ' no total.' : ' por dia.'}</p>` : '') + alerta + baixo;
+    const baixo = v > 0 && it.orc_tipo === 'diario' && min && v < min ? `<p class="ger-alerta bad">O mínimo diário desta conta é ${orcFmt(min, it)}. O Meta deve recusar.</p>` : '';
+    return (v > 0 && ant ? `<p class="muted">De ${orcFmt(ant, it)} para <b>${orcFmt(v, it)}</b>${it.orc_tipo === 'total' ? ' no total.' : ' por dia.'}${esc(orcAprox(v, it))}</p>` : '') + alerta + baixo;
   }
-  const num = s => { const v = Number(String(s == null ? '' : s).replace(/\s|R\$/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(v) ? v : 0; };
+  const num = s => { const v = Number(String(s == null ? '' : s).replace(/\s|[A-Za-z]*\$/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(v) ? v : 0; };
   function toast(t, tipo, ms) {
     let el = document.getElementById('gerToast');
     if (!el) { el = document.createElement('div'); el.id = 'gerToast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
@@ -317,7 +332,7 @@
         const j = await post('ger_orcamento', { conta: it.conta, nivel: m.nivel, id: m.id, valor: m.valor });
         const atual = item(m.nivel, m.id) || it;
         atual.orc = j.orc; if (j.orc_tipo) atual.orc_tipo = j.orc_tipo;
-        toast('Orçamento atualizado: ' + brl(j.orc) + (atual.orc_tipo === 'total' ? ' (total)' : '/dia') + ' ✓');
+        toast('Orçamento atualizado: ' + orcFmt(j.orc, atual) + (atual.orc_tipo === 'total' ? ' (total)' : '/dia') + ' ✓');
       }
       st.pendentes = Math.max(0, st.pendentes - 1);
       if (st.modo === 'live') { gravarCache(st.estr); if (m.tipo === 'status' && m.nivel !== 'anuncio') setTimeout(() => carregar(true), 8000); }
