@@ -21,6 +21,10 @@
     ['fb_search', 'Facebook — Resultados de busca'], ['ig_feed', 'Instagram — Feed'], ['ig_story', 'Instagram — Stories'], ['ig_reels', 'Instagram — Reels'], ['ig_explore', 'Instagram — Explorar'],
     ['ig_explore_home', 'Instagram — Página inicial do Explorar'], ['ig_profile_feed', 'Instagram — Feed do perfil'], ['an_classic', 'Audience Network'], ['msg_story', 'Messenger — Stories'], ['wa_status', 'WhatsApp — Status']];
   const POS_PADRAO = ['fb_feed', 'fb_story', 'fb_reels', 'ig_feed', 'ig_story', 'ig_reels'];
+  // evento de conversão do conjunto (promoted_object.custom_event_type do Meta)
+  const EVENTOS = [['PURCHASE', 'Compra (Purchase)'], ['INITIATED_CHECKOUT', 'Finalização de compra (InitiateCheckout)'], ['ADD_PAYMENT_INFO', 'Adicionar dados de pagamento (AddPaymentInfo)'],
+    ['ADD_TO_CART', 'Adicionar ao carrinho (AddToCart)'], ['LEAD', 'Cadastro / lead (Lead)'], ['COMPLETE_REGISTRATION', 'Cadastro concluído (CompleteRegistration)'], ['CONTENT_VIEW', 'Visualização de conteúdo (ViewContent)']];
+  const eventoNome = v => (EVENTOS.find(e => e[0] === v) || EVENTOS[0])[1];
 
   // data/hora de Brasília
   function agoraSp() {
@@ -33,7 +37,7 @@
 
   function cfgPadrao() {
     const a = agoraSp();
-    return { conta: '', page_id: '', ig_id: '', pixel_id: '', extras: {}, orc_tipo: 'conjunto', orcamento: '', prefixo: '', prefixo_conjunto: '', prefixo_anuncio: '', multi_anunciantes: false,
+    return { conta: '', page_id: '', ig_id: '', pixel_id: '', evento: 'PURCHASE', extras: {}, orc_tipo: 'conjunto', orcamento: '', lance: 'auto', bid_cap: '', prefixo: '', prefixo_conjunto: '', prefixo_anuncio: '', multi_anunciantes: false,
       publico: { modo: 'advantage', paises: ['BR'], idade_min: 18, idade_max: 65, genero: 'todos', interesses: [], usar_bruto: false, bruto: null },
       posicionamentos: { modo: 'auto', lista: POS_PADRAO.slice() },
       texto: '', titulo: '', descricao: '', cta: 'SHOP_NOW', url: 'https://agulhaepano.com.br/natal', url_tags: URL_TAGS_PADRAO,
@@ -61,7 +65,7 @@
 
   // ---------- dados de exemplo ----------
   const DEMO = {
-    inicio: { ok: true, contas: [{ id: 'act_1048223310', nome: 'Agulha e Pano — Conta 01', conexao: 'Perfil Dayane — BM Principal', ativa: true, moeda: 'BRL' }, { id: 'act_1048223311', nome: 'Agulha e Pano — Conta 02', conexao: 'Perfil Dayane — BM Principal', ativa: true, moeda: 'BRL' }],
+    inicio: { ok: true, contas: [{ id: 'act_1048223310', nome: 'CA-Atelier Agulha e Pano', bm: 'BM Agulha e Pano', conexao: 'Perfil Dayane — BM Principal', ativa: true, moeda: 'BRL' }, { id: 'act_1048223311', nome: 'CA-Agulha e Pano 02', bm: 'BM Agulha e Pano', conexao: 'Perfil Dayane — BM Principal', ativa: true, moeda: 'USD' }],
       pixels_cadastrados: [{ pixel_id: '1234567890123456', nome: 'Agulha e Pano', padrao: true }],
       modelos: [{ id: 'mdemo1', nome: 'Natal — padrão', salvo_em: '2026-11-28 21:10', cfg: null }] },
     conta: { ok: true, conta: { id: 'act_1048223310', nome: 'Agulha e Pano — Conta 01', moeda: 'BRL', status: 'Ativa', ativa: true, fuso: 'America/Sao_Paulo' },
@@ -141,20 +145,60 @@
       st.contas[conta] = j;
       const ci = ((st.inicio || {}).contas || []).find(a => a.id === conta);     // o nome da conta veio agora: mostra no seletor
       if (ci && !ci.nome && j.conta && j.conta.nome && j.conta.nome !== conta) ci.nome = j.conta.nome;
-      const c0 = st.cfg, c = c0.conta === conta ? c0 : (c0.extras || {})[conta];   // cada conta tem a própria Página, Instagram e pixel
-      if (c) {
-        if (!j.paginas.some(p => p.id === c.page_id)) c.page_id = j.paginas.length ? j.paginas[0].id : '';
-        if (c.ig_id && !j.instagram.some(i => i.id === c.ig_id)) c.ig_id = '';
-        if (!c.ig_id) { const ig = j.instagram.find(i => i.page_id === c.page_id); if (ig) c.ig_id = ig.id; }
-        if (!j.pixels.some(p => p.id === c.pixel_id)) {
-          const pad = ((st.inicio || {}).pixels_cadastrados || []).filter(p => j.pixels.some(x => x.id === p.pixel_id)).sort((a, b) => b.padrao - a.padrao)[0];
-          c.pixel_id = pad ? pad.pixel_id : (j.pixels[0] || {}).id || '';
-        }
-        salvarRascunho();
-      }
+      padroesConta(conta);
       if (j.avisos && j.avisos.length) msg(j.avisos.join(' '), 'warn');
     } catch (e) { msg('Não consegui ler a conta: ' + e.message, 'bad'); }
     delete st.carregandoLista[conta]; if (st.carregandoConta === conta) st.carregandoConta = ''; redraw();
+  }
+
+  /** preenche Página / Instagram / pixel / evento que faltam (ou que não existem mais) com os dados já lidos da conta */
+  function padroesConta(conta) {
+    const j = st.contas[conta], c0 = st.cfg, c = c0.conta === conta ? c0 : (c0.extras || {})[conta];   // cada conta tem a própria Página, Instagram, pixel e evento
+    if (!j || !c) return;
+    if (!j.paginas.some(p => p.id === c.page_id)) c.page_id = j.paginas.length ? j.paginas[0].id : '';
+    if (c.ig_id && !j.instagram.some(i => i.id === c.ig_id)) c.ig_id = '';
+    if (!c.ig_id) { const ig = j.instagram.find(i => i.page_id === c.page_id); if (ig) c.ig_id = ig.id; }
+    if (!j.pixels.some(p => p.id === c.pixel_id)) {
+      const pad = ((st.inicio || {}).pixels_cadastrados || []).filter(p => j.pixels.some(x => x.id === p.pixel_id)).sort((a, b) => b.padrao - a.padrao)[0];
+      c.pixel_id = pad ? pad.pixel_id : (j.pixels[0] || {}).id || '';
+    }
+    if (!EVENTOS.some(e => e[0] === c.evento)) c.evento = 'PURCHASE';
+    salvarRascunho();
+  }
+  /** a mídia já enviada fica no próprio item para a 1ª conta marcada e em it.pc[conta] para as outras: ao trocar a 1ª conta, troca de lugar */
+  function trocarPrincipal(antiga, nova) {
+    st.itens.forEach(it => {
+      it.pc = it.pc || {};
+      if (antiga) it.pc[antiga] = { image_hash: it.image_hash, video_id: it.video_id, thumb_url: it.thumb_url };
+      const n = (nova && it.pc[nova]) || {};
+      it.image_hash = n.image_hash; it.video_id = n.video_id; it.thumb_url = n.thumb_url;
+      if (nova) delete it.pc[nova];
+    });
+  }
+  /** marcar/desmarcar uma conta no passo 1 (a 1ª marcada guarda a identidade nos campos de cima, as outras em cfg.extras) */
+  function marcarConta(id, on) {
+    const c = st.cfg; c.extras = c.extras || {};
+    if (on) {
+      if (!c.conta) {
+        const x = c.extras[id] || {}; delete c.extras[id];
+        c.conta = id; c.page_id = x.page_id || ''; c.ig_id = x.ig_id || ''; c.pixel_id = x.pixel_id || ''; c.evento = x.evento || 'PURCHASE';
+        trocarPrincipal('', id); st.copiarId = '';
+      } else if (id !== c.conta && !c.extras[id]) c.extras[id] = { page_id: '', ig_id: '', pixel_id: '', evento: 'PURCHASE' };
+      if (st.contas[id]) padroesConta(id); else carregarConta(id);
+    } else if (id === c.conta) {
+      const prox = Object.keys(c.extras)[0];
+      if (prox) { const x = c.extras[prox]; delete c.extras[prox]; c.conta = prox; c.page_id = x.page_id || ''; c.ig_id = x.ig_id || ''; c.pixel_id = x.pixel_id || ''; c.evento = x.evento || 'PURCHASE'; }
+      else { c.conta = ''; c.page_id = ''; c.ig_id = ''; c.pixel_id = ''; c.evento = 'PURCHASE'; }
+      trocarPrincipal(id, prox || ''); st.copiarId = '';
+      if (prox) { if (st.contas[prox]) padroesConta(prox); else carregarConta(prox); }
+    } else delete c.extras[id];
+    st.revisao = false; salvarRascunho();
+  }
+  function mudarIdentidade(conta, campo, valor) {
+    const x = identidade(conta); if (!x || !(conta === st.cfg.conta || (st.cfg.extras || {})[conta])) return false;
+    x[campo] = valor;
+    if (campo === 'page_id') { const cd = st.contas[conta], ig = cd && cd.instagram.find(i => i.page_id === valor); if (ig) x.ig_id = ig.id; }
+    st.revisao = false; salvarRascunho(); return campo === 'page_id';
   }
 
   // ---------- modelos ----------
@@ -182,7 +226,9 @@
     const datas = { inicio_dia: st.cfg.inicio_dia, inicio_hora: st.cfg.inicio_hora, fim_dia: st.cfg.fim_dia, fim_hora: st.cfg.fim_hora };
     st.cfg = mesclar(cfgPadrao(), Object.assign({}, m.cfg, datas, { conta: m.cfg.conta || st.cfg.conta }));
     salvarRascunho(); msg('Modelo “' + m.nome + '” aplicado. Confira os campos.', 'ok');
-    if (st.cfg.conta) carregarConta(st.cfg.conta);
+    const ids = ((st.inicio || {}).contas || []).map(a => a.id);
+    if (ids.length) { if (st.cfg.conta && !ids.includes(st.cfg.conta)) marcarConta(st.cfg.conta, false); Object.keys(st.cfg.extras || {}).forEach(k => { if (!ids.includes(k)) delete st.cfg.extras[k]; }); }
+    contasEnvio().forEach(k => { if (st.contas[k]) padroesConta(k); else carregarConta(k); });
     redraw();
   }
   async function excluirModelo(id) {
@@ -256,7 +302,8 @@
   const nomeConta = conta => { const a = ((st.inicio || {}).contas || []).find(x => x.id === conta); return (a && a.nome) || 'Conta ' + String(conta).replace('act_', ''); };
   function cfgEnvio(conta) {
     const c = st.cfg, idt = identidade(conta || c.conta);
-    const o = { page_id: idt.page_id, ig_id: idt.ig_id || '', pixel_id: idt.pixel_id, orc_tipo: c.orc_tipo, orcamento: c.orcamento, publico: c.publico, posicionamentos: c.posicionamentos,
+    const o = { page_id: idt.page_id, ig_id: idt.ig_id || '', pixel_id: idt.pixel_id, evento: idt.evento || 'PURCHASE', orc_tipo: c.orc_tipo, orcamento: c.orcamento,
+      lance: c.lance === 'bid_cap' ? 'bid_cap' : 'auto', bid_cap: c.lance === 'bid_cap' ? c.bid_cap : '', publico: c.publico, posicionamentos: c.posicionamentos,
       texto: c.texto, titulo: c.titulo, descricao: c.descricao, cta: c.cta, url: c.url.trim(), url_tags: c.url_tags.trim(), pausado: !!c.pausado, multi_anunciantes: !!c.multi_anunciantes, inicio: '', fim: '' };
     if (c.quando === 'programar') o.inicio = c.inicio_dia + 'T' + c.inicio_hora;
     if (c.tem_fim) o.fim = c.fim_dia + 'T' + c.fim_hora;
@@ -264,15 +311,18 @@
   }
   function validar() {
     const c = st.cfg, e = [];
-    if (!c.conta) e.push('Escolha a conta de anúncio.');
-    if (!c.page_id) e.push('Escolha a Página do Facebook.');
-    if (!c.pixel_id) e.push('Escolha o pixel.');
-    contasEnvio().slice(1).forEach(k => {
+    if (!c.conta) e.push('Marque pelo menos uma conta de anúncio.');
+    contasEnvio().forEach(k => {
       const x = identidade(k), n = nomeConta(k);
       if (!st.contas[k]) e.push('Ainda lendo Páginas e pixels da conta “' + n + '”.');
       else { if (!x.page_id) e.push('Escolha a Página da conta “' + n + '”.'); if (!x.pixel_id) e.push('Escolha o pixel da conta “' + n + '”.'); }
     });
     const orc = Number(String(c.orcamento).replace(',', '.')); if (!(orc >= 1)) e.push('Informe o orçamento diário (valor por dia, na moeda da conta).');
+    if (c.lance === 'bid_cap') {
+      const lc = Number(String(c.bid_cap).replace(',', '.'));
+      if (!(lc >= 0.01)) e.push('Informe o valor do bid cap (lance máximo, na moeda da conta).');
+      else if (orc >= 1 && lc > orc) e.push('O bid cap não pode ser maior que o orçamento diário.');
+    }
     if (!c.texto.trim()) e.push('Escreva o texto principal.');
     if (!/^https:\/\/[^\s/?#]+\.[^\s]+$/i.test(c.url.trim())) e.push('A URL da página precisa começar com https://');
     if (/\s/.test(c.url_tags.trim())) e.push('Os parâmetros de URL não podem ter espaços.');
@@ -412,44 +462,34 @@
     return (c.pausado ? 'Criadas PAUSADAS (você ativa no Gerenciador) · início ' : 'Começam ') + ini + (c.tem_fim ? ' · terminam ' + dmy(c.fim_dia) + ' às ' + c.fim_hora : ' · sem data de término');
   }
 
+  /** "Nome da conta - Nome da BM" */
+  const tituloConta = a => (a.nome || 'Conta ' + a.id.replace('act_', '')) + (a.bm ? ' - ' + a.bm : '') + (a.ativa === false ? ' (inativa)' : '');
+  /** passo 1: todas as contas conectadas em cartões; marcar abre Página / Instagram / Pixel / Evento só daquela conta */
   function hConta() {
-    const ini = st.inicio, c = st.cfg, cd = contaAtual();
-    const contas = ini.contas;
+    const contas = st.inicio.contas;
     if (!contas.length) return `<div class="card"><h3>1. Conta e identidade</h3><p class="muted">Nenhuma conta de anúncio cadastrada. Cadastre em <a href="#/ajustes">Contas Meta e pixels</a> primeiro.</p></div>`;
-    const carregando = st.carregandoConta === c.conta;
-    const igs = cd ? cd.instagram : [];
-    return `<div class="card"><h3>1. Conta e identidade</h3><div class="ct-form sb-form">
-      <label>Conta de anúncio<select data-sb-in="conta" ${travado()}>${contas.length > 1 ? opt('', 'Escolha…', !c.conta) : ''}${contas.map(a => opt(a.id, (a.nome || 'Conta ' + a.id.replace('act_', '')) + (a.ativa ? '' : ' (inativa)'), a.id === c.conta)).join('')}</select></label>
-      ${c.conta ? '<small class="muted sb-idconta">ID da conta: ' + esc(c.conta.replace('act_', '')) + '</small>' : ''}
-      ${carregando ? '<div class="muted"><span class="spin-dot"></span> Lendo Páginas, Instagram, pixels e campanhas da conta…</div>' : ''}
-      ${cd ? `<div class="sb-2">
-        <label>Página do Facebook<select data-sb-in="page_id" ${travado()}>${cd.paginas.length ? '' : opt('', 'nenhuma Página encontrada', true)}${cd.paginas.map(p => opt(p.id, p.nome, p.id === c.page_id)).join('')}</select></label>
-        <label>Conta do Instagram<select data-sb-in="ig_id" ${travado()}>${opt('', 'Usar a Página (sem conta do Instagram)', !c.ig_id)}${igs.map(i => opt(i.id, i.nome, i.id === c.ig_id)).join('')}</select></label></div>
-      <div class="sb-2">
-        <label>Pixel (conjunto de dados)<select data-sb-in="pixel_id" ${travado()}>${cd.pixels.length ? '' : opt('', 'nenhum pixel nessa conta', true)}${cd.pixels.map(p => opt(p.id, p.nome + ' · ' + p.id, p.id === c.pixel_id)).join('')}</select></label>
-        <label>Evento de conversão<input value="Compra (Purchase) — objetivo Vendas" disabled></label></div>` : ''}
-      ${hExtras()}
-      </div></div>`;
+    const sel = contasEnvio();
+    return `<div class="card"><h3>1. Conta e identidade</h3>
+      <p class="ct-fine sb-cc-dica">Marque uma ou mais contas: as campanhas são criadas em todas as marcadas, cada uma com a própria Página, Instagram, pixel e evento.</p>
+      <div class="sb-contas">${contas.map(a => hCartaoConta(a, sel.includes(a.id))).join('')}</div></div>`;
   }
-  /** "Subir também em": marca outras contas; cada uma escolhe a própria Página, Instagram e pixel */
-  function hExtras() {
-    const c = st.cfg, outras = (st.inicio.contas || []).filter(a => a.id !== c.conta);
-    if (!c.conta || !outras.length) return '';
-    const ex = c.extras || {};
-    return `<div class="sb-extras"><div class="ct-label">Subir as mesmas campanhas também em <span class="muted">(opcional · cada conta usa a própria Página, Instagram e pixel)</span></div>
-      ${outras.map(a => {
-        const on = !!ex[a.id], x = ex[a.id] || {}, cd = st.contas[a.id], lendo = !!st.carregandoLista[a.id];
-        return `<div class="sb-extra ${on ? 'on' : ''}">${chk(`data-sb-extra="${esc(a.id)}" ${travado()}`, on, esc(a.nome || 'Conta ' + a.id.replace('act_', '')) + (a.ativa ? '' : ' (inativa)'), 'ID ' + esc(a.id.replace('act_', '')) + (a.moeda && a.moeda !== 'BRL' ? ' · moeda ' + esc(a.moeda) : ''))}
-          ${on ? (lendo || !cd ? '<div class="muted"><span class="spin-dot"></span> Lendo Páginas, Instagram e pixels…</div>' : `<div class="sb-3">
-            <label>Página<select data-sb-ex="page_id" data-conta="${esc(a.id)}" ${travado()}>${cd.paginas.length ? '' : opt('', 'nenhuma Página', true)}${cd.paginas.map(p => opt(p.id, p.nome, p.id === x.page_id)).join('')}</select></label>
-            <label>Instagram<select data-sb-ex="ig_id" data-conta="${esc(a.id)}" ${travado()}>${opt('', 'Usar a Página', !x.ig_id)}${cd.instagram.map(i => opt(i.id, i.nome, i.id === x.ig_id)).join('')}</select></label>
-            <label>Pixel<select data-sb-ex="pixel_id" data-conta="${esc(a.id)}" ${travado()}>${cd.pixels.length ? '' : opt('', 'nenhum pixel', true)}${cd.pixels.map(p => opt(p.id, p.nome + ' · ' + p.id, p.id === x.pixel_id)).join('')}</select></label></div>`) : ''}</div>`;
-      }).join('')}</div>`;
+  function hCartaoConta(a, on) {
+    const id = a.id, x = identidade(id), cd = st.contas[id], lendo = !!st.carregandoLista[id] || !cd, aid = esc(id);
+    const sub = 'ID ' + id.replace('act_', '') + (a.moeda && String(a.moeda).toUpperCase() !== 'BRL' ? ' · moeda ' + String(a.moeda).toUpperCase() : '');
+    const sl = (campo, rot, opts) => `<label>${rot}<select data-sb-idt="${campo}" data-conta="${aid}" ${travado()}>${opts}</select></label>`;
+    return `<div class="sb-cc${on ? ' on' : ''}" data-sb-cc="${aid}">
+      <label class="sb-cc-top"><input type="checkbox" data-sb-conta="${aid}" ${on ? 'checked' : ''} ${travado()}><span class="sb-cc-txt"><b class="sb-cc-nome">${esc(tituloConta(a))}</b><small class="muted sb-idconta">${esc(sub)}</small></span></label>
+      ${on ? (lendo ? '<div class="muted sb-cc-lendo"><span class="spin-dot"></span> Lendo Páginas, Instagram e pixels da conta…</div>' : `<div class="sb-cc-grid ct-form sb-form">
+        ${sl('page_id', 'Página', (cd.paginas.length ? '' : opt('', 'nenhuma Página encontrada', true)) + cd.paginas.map(p => opt(p.id, p.nome, p.id === x.page_id)).join(''))}
+        ${sl('ig_id', 'Instagram', opt('', 'Usar a Página (sem Instagram)', !x.ig_id) + cd.instagram.map(i => opt(i.id, i.nome, i.id === x.ig_id)).join(''))}
+        ${sl('pixel_id', 'Pixel', (cd.pixels.length ? '' : opt('', 'nenhum pixel nessa conta', true)) + cd.pixels.map(p => opt(p.id, p.nome + ' · ' + p.id, p.id === x.pixel_id)).join(''))}
+        ${sl('evento', 'Evento de conversão', EVENTOS.map(e => opt(e[0], e[1], e[0] === (x.evento || 'PURCHASE'))).join(''))}
+      </div>`) : ''}</div>`;
   }
   function hAtalhos() {
     const cd = contaAtual(), mods = todosModelos();
     return `<div class="card"><h3>Atalhos <span class="sub">opcional</span></h3><div class="ct-form sb-form">
-      <div class="ct-row"><label>Copiar de campanha existente<select data-sb-in="copiar" ${travado()}>${opt('', cd ? (cd.campanhas.length ? 'Escolha a campanha…' : 'nenhuma campanha ativa ou pausada') : 'escolha a conta primeiro', !st.copiarId)}${(cd ? cd.campanhas : []).map(x => opt(x.id, x.nome + (x.status === 'PAUSED' ? ' (pausada)' : ''), x.id === st.copiarId)).join('')}</select></label>
+      <div class="ct-row"><label>Copiar de campanha existente<select data-sb-in="copiar" ${travado()}>${opt('', cd ? (cd.campanhas.length ? 'Escolha a campanha…' : 'nenhuma campanha ativa ou pausada') : 'marque uma conta no passo 1', !st.copiarId)}${(cd ? cd.campanhas : []).map(x => opt(x.id, x.nome + (x.status === 'PAUSED' ? ' (pausada)' : ''), x.id === st.copiarId)).join('')}</select></label>
         <button class="btn" data-sb="copiar" ${!st.copiarId || st.copiando || st.enviando ? 'disabled' : ''}>${st.copiando ? 'Copiando…' : '📋 Copiar configurações'}</button></div>
       <div class="ct-row"><label>Modelos salvos<select data-sb-in="modelo" ${travado()}>${opt('', mods.length ? 'Escolha um modelo…' : 'nenhum modelo salvo ainda', !st.modeloSel)}${mods.map(m => opt(m.id, m.nome + (m.origem === 'aparelho' ? ' (neste aparelho)' : ''), m.id === st.modeloSel)).join('')}</select></label>
         <button class="btn" data-sb="modelo-usar" ${!st.modeloSel || st.enviando ? 'disabled' : ''}>Usar modelo</button><button class="btn ghost" data-sb="modelo-del" ${!st.modeloSel || st.enviando ? 'disabled' : ''}>Apagar</button></div>
@@ -462,7 +502,10 @@
     return `<div class="card"><h3>2. Orçamento</h3><div class="ct-form sb-form"><div class="sb-2">
       <label>Orçamento diário de cada campanha (${rotMoedas()})<input type="text" inputmode="decimal" data-sb-in="orcamento" value="${esc(c.orcamento)}" placeholder="Ex.: 30" ${travado()}></label>
       <div><div class="ct-label">Onde fica o orçamento</div>${rad('orc_tipo', 'conjunto', c.orc_tipo !== 'campanha', 'No conjunto (ABO)', 'padrão')}${rad('orc_tipo', 'campanha', c.orc_tipo === 'campanha', 'Na campanha (CBO / Advantage+ orçamento)', '')}</div>
-    </div><p class="ct-fine">Cada criativo vira uma campanha separada com esse orçamento por dia. Lance: maior volume (sem limite de custo).</p></div></div>`;
+    </div>
+    <div class="sb-2"><div><div class="ct-label">Lance</div>${rad('lance', 'auto', c.lance !== 'bid_cap', 'Maior volume', 'sem limite de custo (padrão)')}${rad('lance', 'bid_cap', c.lance === 'bid_cap', 'Bid cap', 'limite de lance por leilão')}</div>
+      ${c.lance === 'bid_cap' ? `<label>Bid cap — lance máximo (${rotMoedas()})<input type="text" inputmode="decimal" data-sb-in="bid_cap" value="${esc(c.bid_cap)}" placeholder="Ex.: 15" ${travado()}></label>` : '<div></div>'}</div>
+    <p class="ct-fine">Cada criativo vira uma campanha separada com esse orçamento por dia. ${c.lance === 'bid_cap' ? 'Bid cap: o Meta não dá lance acima desse valor em nenhum leilão (pode gastar menos que o orçamento). ' + (c.orc_tipo === 'campanha' ? 'Com orçamento na campanha (CBO) a estratégia vai na campanha e o valor em cada conjunto.' : 'Com orçamento no conjunto (ABO) a estratégia e o valor vão no conjunto.') : 'Lance: maior volume (sem limite de custo).'}</p></div></div>`;
   }
   function hPublico() {
     const p = st.cfg.publico, adv = p.modo === 'advantage';
@@ -572,13 +615,12 @@
   }
   function hRevisao() {
     const c = st.cfg, cd = contaAtual() || { paginas: [], instagram: [], pixels: [] }, pend = st.itens.filter(i => i.estado !== 'ok');
-    const conta = (st.inicio.contas.find(a => a.id === c.conta) || {}).nome || c.conta;
     const orc = Number(String(c.orcamento).replace(',', '.')) || 0;
     const linha = (k, v) => `<div class="sb-rv"><span>${k}</span><b>${v}</b></div>`;
     return `<div class="card sb-revisao" id="sbRevisao"><h3>Revise antes de criar</h3>
-      ${linha(contasEnvio().length > 1 ? 'Contas (' + contasEnvio().length + ')' : 'Conta', contasEnvio().length > 1 ? contasEnvio().map(k => esc(nomeConta(k)) + ' <small class="muted">' + esc(k.replace('act_', '')) + ' · página ' + esc(nomePor((st.contas[k] || {}).paginas, identidade(k).page_id)) + ' · pixel ' + esc(nomePor((st.contas[k] || {}).pixels, identidade(k).pixel_id)) + '</small>').join('<br>') : esc(conta) + ' <small class="muted">' + esc(c.conta.replace('act_', '')) + '</small>')}
-      ${linha('Página / Instagram', esc(nomePor(cd.paginas, c.page_id)) + ' / ' + esc(c.ig_id ? nomePor(cd.instagram, c.ig_id) : 'usar a Página'))}
-      ${linha('Objetivo e pixel', 'Vendas · Compra (Purchase) · pixel ' + esc(nomePor(cd.pixels, c.pixel_id)))}
+      ${linha(contasEnvio().length > 1 ? 'Contas (' + contasEnvio().length + ')' : 'Conta', contasEnvio().map(k => { const x = identidade(k), d = st.contas[k] || { paginas: [], instagram: [], pixels: [] }; return esc(nomeConta(k)) + ' <small class="muted">' + esc(k.replace('act_', '')) + ' · página ' + esc(nomePor(d.paginas, x.page_id)) + ' · Instagram ' + esc(x.ig_id ? nomePor(d.instagram, x.ig_id) : 'usar a Página') + ' · pixel ' + esc(nomePor(d.pixels, x.pixel_id)) + ' · evento ' + esc(eventoNome(x.evento)) + '</small>'; }).join('<br>'))}
+      ${linha('Objetivo', 'Vendas (conversões no site)')}
+      ${linha('Lance', c.lance === 'bid_cap' ? 'Bid cap de ' + fmtOrc(Number(String(c.bid_cap).replace(',', '.')) || 0) + (c.orc_tipo === 'campanha' ? ' (estratégia na campanha, valor em cada conjunto)' : ' (no conjunto)') : 'Maior volume (sem limite de custo)')}
       ${linha('Orçamento', fmtOrc(orc) + '/dia ' + (c.orc_tipo === 'campanha' ? 'na campanha (CBO)' : 'no conjunto (ABO)') + ' × ' + pend.length * contasEnvio().length + ' = <span class="neg">' + fmtOrc(orc * pend.length * contasEnvio().length) + '/dia no total</span>' + (contasEnvio().length > 1 ? ' <small class="muted">(' + pend.length + ' criativo(s) × ' + contasEnvio().length + ' contas · valor na moeda de cada conta)</small>' : ''))}
       ${linha('Público', esc(resumoPublico()))}
       ${linha('Posicionamentos', c.posicionamentos.modo === 'manual' ? esc(c.posicionamentos.lista.map(k => (POS.find(x => x[0] === k) || [k, k])[1]).join(', ')) : 'Advantage+ (automático)')}
@@ -624,7 +666,7 @@
     const k = t.dataset.sbIn; if (!k) return;
     const c = st.cfg;
     if (st.revisao && !['int_q', 'modelo_nome'].includes(k)) { st.revisao = false; const rv = document.getElementById('sbRevisao'); if (rv) rv.outerHTML = hAcoes(); }
-    if (['texto', 'titulo', 'descricao', 'url', 'url_tags', 'orcamento', 'prefixo', 'prefixo_conjunto', 'prefixo_anuncio'].includes(k)) { c[k] = t.value; salvarRascunho(); }
+    if (['texto', 'titulo', 'descricao', 'url', 'url_tags', 'orcamento', 'bid_cap', 'prefixo', 'prefixo_conjunto', 'prefixo_anuncio'].includes(k)) { c[k] = t.value; salvarRascunho(); }
     else if (k === 'paises') { c.publico.paises = t.value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)); salvarRascunho(); }
     else if (k === 'int_q') st.intQ = t.value;
     else if (k === 'modelo_nome') st.modeloNome = t.value;
@@ -633,12 +675,8 @@
   document.addEventListener('change', e => {
     const t = e.target; if (!ativo() || !t || !t.dataset) return;
     if (t.id === 'sbArq') { adicionarArquivos(t.files); t.value = ''; return; }
-    if (t.dataset.sbExtra) {                                // marcou/desmarcou outra conta
-      const k = t.dataset.sbExtra, ex = st.cfg.extras = st.cfg.extras || {};
-      if (t.checked) { ex[k] = ex[k] || { page_id: '', ig_id: '', pixel_id: '' }; carregarConta(k); if (st.contas[k]) carregarConta(k, true); } else delete ex[k];
-      st.revisao = false; salvarRascunho(); redraw(); return;
-    }
-    if (t.dataset.sbEx) { const x = (st.cfg.extras || {})[t.dataset.conta]; if (x) x[t.dataset.sbEx] = t.value; st.revisao = false; salvarRascunho(); return; }
+    if (t.dataset.sbConta) { marcarConta(t.dataset.sbConta, t.checked); redraw(); return; }       // marcou/desmarcou uma conta (passo 1)
+    if (t.dataset.sbIdt) { const refaz = mudarIdentidade(t.dataset.conta, t.dataset.sbIdt, t.value); if (refaz || document.getElementById('sbRevisao')) redraw(); return; }
     if (t.dataset.sbPos) {
       const l = st.cfg.posicionamentos.lista, k = t.dataset.sbPos, i = l.indexOf(k);
       if (t.checked && i < 0) l.push(k); if (!t.checked && i >= 0) l.splice(i, 1);
@@ -651,10 +689,9 @@
     }
     const k = t.dataset.sbIn; if (!k) return;
     const c = st.cfg; let refazer = false;
-    if (k === 'conta') { c.conta = t.value; c.page_id = ''; c.ig_id = ''; c.pixel_id = ''; if (c.extras) delete c.extras[c.conta]; st.copiarId = ''; refazer = true; if (c.conta) carregarConta(c.conta, true); }
-    else if (k === 'page_id') { c.page_id = t.value; const cd = contaAtual(); const ig = cd && cd.instagram.find(i => i.page_id === c.page_id); if (ig) c.ig_id = ig.id; refazer = true; }
-    else if (['ig_id', 'pixel_id', 'cta', 'inicio_dia', 'inicio_hora', 'fim_dia', 'fim_hora'].includes(k)) c[k] = t.value;
-    else if (k === 'orc_tipo') c.orc_tipo = t.value;
+    if (['cta', 'inicio_dia', 'inicio_hora', 'fim_dia', 'fim_hora'].includes(k)) c[k] = t.value;
+    else if (k === 'orc_tipo') { c.orc_tipo = t.value; refazer = c.lance === 'bid_cap'; }
+    else if (k === 'lance') { c.lance = t.value === 'bid_cap' ? 'bid_cap' : 'auto'; refazer = true; }
     else if (k === 'pub_modo') { c.publico.modo = t.value; refazer = true; }
     else if (k === 'idade_min' || k === 'idade_max') c.publico[k] = Number(t.value);
     else if (k === 'genero') c.publico.genero = t.value;

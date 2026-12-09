@@ -593,3 +593,104 @@ html.ger-travado body{overflow:hidden}
 .sb-contas{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .sb-conta-res{font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .sb-conta-res .sb-erro{flex-basis:100%}
+
+
+/* ===== v1.10: barra com Pedidos (rolagem horizontal no celular) ===== */
+@media (max-width:860px){
+  .tabbar{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;justify-content:flex-start;gap:0}
+  .tabbar::-webkit-scrollbar{display:none}
+  .tabbar a{flex:0 0 auto;min-width:58px;padding:5px 8px}
+}
+
+/* puxador da coluna do nome + dica ao tocar e segurar */
+th.nm{position:relative;overflow:visible}
+th.nm,td.nm{width:var(--nm-w,220px);max-width:var(--nm-w,250px);min-width:var(--nm-w,180px)}
+@media (max-width:860px){th.nm,td.nm{min-width:var(--nm-w,150px);max-width:var(--nm-w,170px)}}
+.col-pux{position:absolute;right:-5px;top:0;width:14px;height:100%;cursor:col-resize;touch-action:none;z-index:3}
+.col-pux::after{content:"";position:absolute;left:5px;top:22%;bottom:22%;width:3px;border-radius:2px;background:rgba(124,131,255,.0);transition:background .15s}
+th.nm:hover .col-pux::after,.col-pux.arrastando::after{background:rgba(124,131,255,.7)}
+body.puxando-col{cursor:col-resize;user-select:none;-webkit-user-select:none}
+.nome-dica{position:fixed;z-index:90;max-width:min(320px,calc(100vw - 24px));background:#0b1020;border:1px solid var(--acc);color:var(--txt);border-radius:10px;padding:8px 12px;font-size:13.5px;font-weight:600;line-height:1.35;box-shadow:0 10px 28px rgba(0,0,0,.45);pointer-events:none}
+.nome-dica[hidden]{display:none}
+.so-ativas{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12.5px;font-weight:600;color:var(--mut);cursor:pointer;user-select:none;white-space:nowrap}
+.so-ativas input{accent-color:var(--acc);width:16px;height:16px}
+.so-ativas-aviso{margin:0 14px 8px;font-size:12.5px;color:var(--mut)}
+.tbl-head .so-ativas{flex:none}
+
+/* ===== Pedidos ===== */
+.pd-page{display:flex;flex-direction:column;gap:12px}
+.pd-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pd-card h3{margin:0}
+.pd-demo{margin:8px 0 4px;font-size:12.5px;color:var(--amber)}
+.pd-filtros,.pd-periodo{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px}
+.pd-chip{padding:6px 10px;border-radius:999px;border:1px solid var(--line2);background:var(--card2);color:var(--mut);font-size:12.5px;font-weight:600}
+.pd-chip b{color:var(--txt);font-weight:700}
+.pd-chip.on{background:rgba(124,131,255,.18);border-color:var(--acc);color:#fff}
+.pd-chip.dest{border-color:var(--amber);color:var(--amber)}
+.pd-chip.dest.on{background:var(--amber-bg);color:var(--amber)}
+.pd-busca{width:100%;margin:8px 0 6px;padding:10px 12px;border-radius:10px;border:1px solid var(--line2);background:#0d1320;color:var(--txt)}
+.pd-msg{margin-top:8px;font-size:13px}
+.pd-msg summary{cursor:pointer;color:var(--mut)}
+.pd-msg textarea{width:100%;margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line2);background:#0d1320;color:var(--txt);resize:vertical}
+.pd-lista{display:flex;flex-direction:column;gap:10px}
+.pd-item{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.pd-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.pd-valor{font-variant-numeric:tabular-nums}
+.pd-quem b{display:block;font-size:15px}
+.pd-quem span{color:var(--mut);font-size:12.5px}
+.pd-meta{display:flex;flex-wrap:wrap;gap:8px 14px;margin:8px 0 4px;font-size:12.5px;color:var(--mut)}
+.pd-tr{font-size:11.5px;color:var(--mut2);display:flex;flex-direction:column;gap:2px;margin-top:2px}
+.pd-acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pd-acoes .btn{padding:8px 12px;font-size:13px}
+.pd-wa{background:#1f9d55;color:#fff;border-radius:10px;text-decoration:none;font-weight:700}
+.pd-foot{font-size:12px}
+.pd-sem-tel{font-size:12px}
+.pd-wh{margin-top:8px}
+@media (min-width:861px){
+  .pd-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+}
+/* v1.11 — Subir campanhas: contas em cartões (passo 1) */
+.sb-cc-dica{margin:-2px 0 10px}
+.sb-contas{display:flex;flex-direction:column;gap:9px}
+.sb-cc{border:1px solid var(--line);background:var(--card2);border-radius:12px;padding:11px 13px;transition:border-color .15s,background .15s}
+.sb-cc.on{border-color:var(--acc);background:linear-gradient(180deg,rgba(124,131,255,.13),rgba(124,131,255,.04));box-shadow:0 0 0 1px rgba(124,131,255,.25) inset}
+.sb-cc-top{display:flex;gap:11px;align-items:flex-start;cursor:pointer}
+.sb-cc-top input{width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--acc)}
+.sb-cc-txt{display:flex;flex-direction:column;min-width:0;gap:2px}
+.sb-cc-nome{font-size:14.5px;overflow-wrap:anywhere}
+.sb-cc .sb-idconta{font-size:12px}
+.sb-cc-grid{border-radius:0!important;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:11px;padding-top:11px;border-top:1px solid rgba(124,131,255,.22)}
+.sb-cc-grid label{font-size:12.5px;color:var(--mut);min-width:0}
+.sb-cc-grid select{width:100%;margin-top:4px}
+.sb-cc-lendo{margin-top:9px;font-size:12.5px}
+@media (max-width:560px){.sb-cc-grid{grid-template-columns:1fr}}
+/* v1.11 — jornada do comprador (Pedidos e Vendas) */
+.pd-jor{margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(46,230,160,.06);border:1px solid rgba(46,230,160,.18);display:flex;flex-direction:column;gap:5px;white-space:normal;text-align:left}
+.pd-jor.vazio{background:transparent;border-style:dashed;border-color:var(--line2);font-size:12px}
+.jor-seq{display:flex;flex-wrap:wrap;align-items:center;gap:4px 3px;font-size:12px;line-height:1.3}
+.jor-ad{background:#0b1a16;border:1px solid rgba(46,230,160,.35);color:#cffff0;border-radius:7px;padding:2px 7px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jor-ad.dir{border-style:dashed;color:var(--mut);background:transparent}.jor-ad.mais{border:0;background:none;color:var(--mut)}
+.jor-ad b{color:var(--green);font-weight:700}
+.jor-seta{font-style:normal;color:var(--green);opacity:.75;font-size:11px}
+.jor-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--mut)}
+.jor-bump{color:var(--amber);font-weight:700}
+.jor-pais{color:var(--txt)}
+.jor-bumpde{display:block;color:var(--amber);font-size:11.5px;margin-top:2px}
+td.nm .pd-jor{max-width:380px;margin-top:6px}
+td.nm .pd-jor small{display:inline}
+/* v1.11 — aba Países */
+.ps-grid{align-items:start}
+.ps-globo-card{overflow:hidden}
+.ps-globo-wrap{position:relative;width:100%;aspect-ratio:1/1;max-height:520px;margin:4px auto 0;background:radial-gradient(circle at 50% 50%,rgba(46,230,160,.06),transparent 70%);border-radius:14px}
+.ps-globo-wrap canvas{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.ps-globo-wrap canvas:active{cursor:grabbing}
+.ps-globo-load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:13px;text-align:center;padding:20px;pointer-events:none}
+.ps-globo-load[hidden]{display:none}
+.ps-seg button{padding:5px 11px;font-size:12.5px}
+.ps-hint{display:block;text-align:center;margin-top:6px}
+.ps-flag{font-size:17px;margin-right:8px;vertical-align:-2px}
+.ps-tab tbody tr.ps-tr{cursor:pointer}.ps-tab tbody tr.ps-tr:hover{background:rgba(46,230,160,.07)}
+.ps-aviso{border-color:rgba(255,180,84,.45)}.ps-aviso p{margin-top:4px;font-size:13px}
+.ps-desde{margin:2px 0 4px}
+td.nm .jor-ad b,.ps-tab td.nm b{display:inline}
+td.nm .jor-meta span{white-space:nowrap}

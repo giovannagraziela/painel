@@ -65,6 +65,17 @@
     f.vendas.forEach(v => addSale(t, v));
     return derive(t);
   }
+  /** Soma linhas já agregadas (para totais só do que está visível no filtro "Só ativas"). */
+  function sumRows(rows) {
+    const t = zero();
+    (rows || []).forEach(r => {
+      t.gasto += +r.gasto || 0; t.imp += +r.imp || 0; t.cliques += +r.cliques || 0;
+      t.vendas += +r.vendas || 0; t.comissao += +r.comissao || 0; t.estornos += +r.estornos || 0;
+      t.fat += +r.fat || 0; t.alc += +r.alc || 0; t.lp += +r.lp || 0; t.ck += +r.ck || 0;
+      t.freqPeso += +r.freqPeso || ((+r.freq || 0) * (+r.imp || 0));
+    });
+    return derive(t);
+  }
   /** level: campanha | conjunto | anuncio — mesma agregação das abas da planilha */
   function byLevel(f, level) {
     const key = { campanha: 'campaign_id', conjunto: 'adset_id', anuncio: 'ad_id' }[level];
@@ -315,6 +326,6 @@
     return d;
   }
 
-  root.Calc = { decodificar, r2, addDays, diffDays, dayToDate, range, previous, filter, totals, byLevel, byDay, byHour, byWeekday, campaigns, semOrigem, atencao, atencaoCfg, ATENCAO_PADRAO, atencaoBrl, atencaoPct };
+  root.Calc = { decodificar, r2, addDays, diffDays, dayToDate, range, previous, filter, totals, sumRows, byLevel, byDay, byHour, byWeekday, campaigns, semOrigem, atencao, atencaoCfg, ATENCAO_PADRAO, atencaoBrl, atencaoPct };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : (typeof module !== 'undefined' ? module.exports = {} : this));

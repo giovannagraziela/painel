@@ -42,9 +42,11 @@
     subir: '<svg viewBox="0 0 24 24"><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
     criativos: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
     automacao: '<svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg>',
-    atencao: '<svg viewBox="0 0 24 24"><path d="M12 3.6L2.6 20.2h18.8L12 3.6z"/><path d="M12 10v5.2"/><path d="M12 17.4v.6"/></svg>'
+    atencao: '<svg viewBox="0 0 24 24"><path d="M12 3.6L2.6 20.2h18.8L12 3.6z"/><path d="M12 10v5.2"/><path d="M12 17.4v.6"/></svg>',
+    pedidos: '<svg viewBox="0 0 24 24"><path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v15l-3-1.4-3 1.4-3-1.4-3 1.4V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg>',
+    paises: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z"/></svg>'
   };
-  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['atencao', 'Atenção', 'Atenção'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['criativos', 'Ranking de criativos', 'Criativos', true], ['automacao', 'Automação e alertas', 'Automação', true], ['subir', 'Subir campanhas', 'Subir', true], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // último com true = só no menu lateral (no celular abre pela engrenagem)
+  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['atencao', 'Atenção', 'Atenção'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['pedidos', 'Pedidos', 'Pedidos'], ['paises', 'Países', 'Países'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['criativos', 'Ranking de criativos', 'Criativos', true], ['automacao', 'Automação e alertas', 'Automação', true], ['subir', 'Subir campanhas', 'Subir', true], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // último com true = só no menu lateral (no celular abre pela engrenagem)
 
   // ---------- dados ----------
   function endpoint() { return LS.get(K_END) || CFG.endpoint || ''; }
@@ -225,14 +227,16 @@
     if (ui.adset && S.data) { const g = S.data.gasto.concat(S.data.vendas).find(x => x.adset_id === ui.adset); chips.push(['adset', 'Conjunto: ' + (g ? g.conjunto : ui.adset)]); }
     $('#chips').innerHTML = chips.map(c => `<span class="chip">${esc(c[1])}<button data-x="${c[0]}" title="Remover filtro">✕</button></span>`).join('');
     const vmNav = (() => { const x = maRes(); return x ? x.alertas.filter(a => a.severidade === 'vermelho').length : 0; })();
+    const pdNav = (S.data && S.data.pedidos_resumo && S.data.pedidos_resumo.nao_pagos) || 0;
     const linkNav = (r, rotulo) => {
-      const badge = (r[0] === 'atencao' && vmNav) ? '<sup class="tab-badge">' + (vmNav > 99 ? '99+' : vmNav) + '</sup>' : '';
+      const n = r[0] === 'atencao' ? vmNav : r[0] === 'pedidos' ? pdNav : 0;
+      const badge = n ? '<sup class="tab-badge">' + (n > 99 ? '99+' : n) + '</sup>' : '';
       return '<a href="#/' + r[0] + '" class="' + (S.route === r[0] ? 'on' : '') + '"><span class="tab-ic">' + ICON[r[0]] + badge + '</span><span>' + rotulo + '</span></a>';
     };
     $('#nav').innerHTML = ROUTES.map(r => linkNav(r, r[1])).join('');
     $('#tabbar').innerHTML = ROUTES.filter(r => !r[3]).map(r => linkNav(r, r[2])).join('');
     $('#pageTitle').textContent = (ROUTES.find(r => r[0] === S.route) || ROUTES[0])[1];
-    $('#filters').hidden = $('#chips').hidden = S.route === 'ia' || S.route === 'ajustes' || S.route === 'subir' || S.route === 'automacao';        // filtros de período não se aplicam à análise
+    $('#filters').hidden = $('#chips').hidden = S.route === 'ia' || S.route === 'ajustes' || S.route === 'subir' || S.route === 'automacao' || S.route === 'pedidos';        // pedidos tem período próprio (e dados do comprador)
   }
 
   // ---------- componentes ----------
@@ -256,11 +260,28 @@
   }
   const tip = { backgroundColor: '#0b1020', borderColor: '#2a3554', borderWidth: 1, padding: 10, titleColor: '#e8ecf6', bodyColor: '#c9d1e8', cornerRadius: 10, boxPadding: 4 };
 
+  function statusDe(level, id) {
+    const it = window.GER && window.GER.item && window.GER.item(level, id);
+    return String((it && (it.efetivo || it.status)) || '').toUpperCase();
+  }
+  function ehPausado(stt) { return /PAUSED/.test(String(stt || '')); }
+  function ehAtivo(stt) { const s = String(stt || '').toUpperCase(); return !s || s === 'ACTIVE' || s === 'PENDING_REVIEW'; }
+  function soAtivasOn() { return LS.get('rhm_so_ativas') === '1'; }
+  function nmLargura(level) {
+    const n = Number(LS.get('rhm_nm_w_' + level) || 0);
+    return (n >= 120 && n <= 560) ? n : 0;
+  }
   function sortRows(key, rows, def, defDir) {
     const st = S.sort[key] || { col: def, dir: defDir || -1 };
+    const porStatus = (key === 'campanha' || key === 'conjunto' || key === 'anuncio') && st.col === 'nome';
     const f = typeof st.col === 'function' ? st.col : r => r[st.col];
     const sorted = rows.slice().sort((a, b) => {
       if (a.__last !== b.__last) return a.__last ? 1 : -1;
+      if (porStatus) {
+        const pa = ehPausado(statusDe(key, a.id)) ? 1 : 0, pb = ehPausado(statusDe(key, b.id)) ? 1 : 0;
+        if (pa !== pb) return (pa - pb) * (st.dir || 1);          // dir 1: ativas primeiro; dir -1: pausadas primeiro
+        return String(a.nome || '').localeCompare(String(b.nome || ''));
+      }
       const x = f(a), y = f(b);
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
       return (typeof x === 'string' ? x.localeCompare(y) : x - y) * st.dir;
@@ -268,7 +289,11 @@
     return { rows: sorted, st };
   }
   function thead(key, cols, st) {
-    return '<tr>' + cols.map(c => `<th data-sk="${key}" data-c="${c.k}" class="${st.col === c.k ? 'sorted' : ''} ${c.cls || ''}">${c.t}<span class="ar">${st.col === c.k ? (st.dir < 0 ? '▼' : '▲') : ''}</span></th>`).join('') + '</tr>';
+    const puxa = (key === 'campanha' || key === 'conjunto' || key === 'anuncio');
+    return '<tr>' + cols.map(c => {
+      const pux = (puxa && c.k === 'nome') ? '<i class="col-pux" data-pux="' + key + '" title="Arraste para alargar a coluna"></i>' : '';
+      return `<th data-sk="${key}" data-c="${c.k}" class="${st.col === c.k ? 'sorted' : ''} ${c.cls || ''} ${c.k === 'nome' && puxa ? 'nm' : ''}">${c.t}<span class="ar">${st.col === c.k ? (st.dir < 0 ? '▼' : '▲') : ''}</span>${pux}</th>`;
+    }).join('') + '</tr>';
   }
 
   // ---------- status dos cliques (topo da Visão geral) ----------
@@ -482,9 +507,13 @@
     </div>`;
   }
   function tabela(level, title, hint) {
-    const r = rng(), f = flt(r); const rows = C.byLevel(f, level);
+    const r = rng(), f = flt(r); let rows = C.byLevel(f, level);
     rows.forEach(x => { if (x.id === '(sem origem)') x.__last = true; });
-    const tot = C.totals(f);
+    const nTodos = rows.filter(x => x.id !== '(sem origem)').length;
+    const soAt = soAtivasOn();
+    if (soAt) rows = rows.filter(x => x.id === '(sem origem)' || ehAtivo(statusDe(level, x.id)));
+    const nVis = rows.filter(x => x.id !== '(sem origem)').length;
+    const tot = (C.sumRows ? C.sumRows(rows) : C.totals(f));
     const cfg = metCfg(level);
     const metCols = cfg.ordem.map(metBy).filter(m => m && cfg.vis.indexOf(m.k) >= 0);
     const cols = [{ k: 'nome', t: { campanha: 'Campanha', conjunto: 'Conjunto', anuncio: 'Anúncio' }[level] }].concat(metCols.map(m => ({ k: m.k, t: m.t })));
@@ -494,11 +523,13 @@
     const body = srt.map(x => {
       const so = x.id === '(sem origem)';
       const go = so ? 'Ver vendas →' : level === 'campanha' ? 'Ver conjuntos →' : level === 'conjunto' ? 'Ver anúncios →' : '';
+      const nome = so ? 'Sem origem' : (x.nome || x.id);
       return `<tr class="${go ? 'click' : ''} ${so ? 'muted-row' : ''}" data-lv="${level}" data-id="${esc(x.id)}" data-camp="${esc(x.campId)}">
-        <td class="nm"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${so || !window.GER ? '' : window.GER.ctrl(level, x)}${go ? `<span class="go">${go}</span>` : ''}</td>
+        <td class="nm" data-nome="${esc(nome)}" title="${esc(nome)}"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${so || !window.GER ? '' : window.GER.ctrl(level, x)}${go ? `<span class="go">${go}</span>` : ''}</td>
         ${tds(x, so)}</tr>`;
     }).join('');
-    const foot = `<tr><td>Total</td>${tds(tot, false)}</tr>`;
+    const totLbl = soAt ? 'Total (só ativas · ' + nVis + ' de ' + nTodos + ')' : 'Total';
+    const foot = `<tr><td>${totLbl}</td>${tds(tot, false)}</tr>`;
     const best = rows.filter(x => x.id !== '(sem origem)' && x.gasto > 0);
     const bw = best.slice().sort((a, b) => b.lucro - a.lucro);
     const ins = best.length ? `<div class="insights">
@@ -509,12 +540,17 @@
     if (window.GER) window.GER.precisa();                    // status e orçamento do Meta (pausar/ativar e mudar orçamento)
     const atalho = level === 'campanha' ? '<a href="#/subir" class="sb-atalho">🚀 <b>Subir campanhas</b><span>crie várias campanhas iguais, só mudando o criativo</span><i>›</i></a>'
       : level === 'anuncio' ? '<a href="#/criativos" class="sb-atalho">🏆 <b>Ranking de criativos</b><span>quais criativos vendem mais, com miniatura e alerta de fadiga</span><i>›</i></a>' : '';
+    const w = nmLargura(level);
+    const estilo = w ? ' style="--nm-w:' + w + 'px"' : '';
+    const avisoFiltro = soAt ? '<p class="so-ativas-aviso">Filtro <b>Só ativas</b> ligado · totais e insights só do que está visível (' + nVis + ' de ' + nTodos + ').</p>' : '';
+    const swAt = '<label class="so-ativas"><input type="checkbox" id="soAtivas" data-so-ativas="1"' + (soAt ? ' checked' : '') + '><span>Só ativas</span></label>';
     return atalho + ins + `<div class="card tbl-card"><div class="tbl-head">
       <h3>${title}</h3><span class="hint">${hint}</span>
+      ${swAt}
       <button type="button" class="met-btn ${S.metAberto ? 'on' : ''}" data-met="abrir" data-lv="${level}" aria-expanded="${S.metAberto ? 'true' : 'false'}" title="Métricas">${ico}<span>Métricas</span></button>
       ${S.metAberto ? metPainel(level, cfg) : ''}
-    </div>${window.GER ? window.GER.info() : ''}
-      ${rows.length ? `<div class="tbl-wrap"><table><thead>${thead(level, cols, st)}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>` : '<div class="empty">Sem dados neste período/filtro.</div>'}</div>`;
+    </div>${avisoFiltro}${window.GER ? window.GER.info() : ''}
+      ${rows.length ? `<div class="tbl-wrap"><table data-lv="${level}"${estilo}><thead>${thead(level, cols, st)}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>` : '<div class="empty">Sem dados neste período/filtro.</div>'}</div>`;
   }
 
   const STATUS = { APPROVED: ['Aprovada', 'ok'], COMPLETE: ['Concluída', 'ok'], REFUNDED: ['Reembolsada', 'bad'], CHARGEBACK: ['Chargeback', 'bad'], CANCELLED: ['Cancelada', 'gray'], PROTESTED: ['Em disputa', 'warn'], DELAYED: ['Atrasada', 'warn'] };
@@ -524,14 +560,15 @@
     const all = rows.length, ap = rows.filter(v => v.valida === 1), es = rows.filter(v => v.valida === -1), so = rows.filter(v => v.valida === 1 && C.semOrigem(v));
     const flt2 = S.vendasFiltro;
     if (flt2 === 'aprovadas') rows = ap; else if (flt2 === 'estornos') rows = es; else if (flt2 === 'semorigem') rows = so;
-    const cols = [{ k: 'aprovada_em', t: 'Data/hora' }, { k: 'produto', t: 'Produto', cls: 'l' }, { k: 'comissao', t: 'Você recebe' }, { k: 'status', t: 'Status' }, { k: 'origem', t: 'Origem (campanha › conjunto › anúncio)', cls: 'l' }, { k: 'capi', t: 'Meta CAPI' }];
+    const cols = [{ k: 'aprovada_em', t: 'Data/hora' }, { k: 'produto', t: 'Produto', cls: 'l' }, { k: 'comissao', t: 'Você recebe' }, { k: 'status', t: 'Status' }, { k: 'origem', t: 'Origem e jornada do comprador', cls: 'l' }, { k: 'capi', t: 'Meta CAPI' }];
     rows.forEach(v => v.origem = v.ad_id ? v.campanha + v.conjunto + v.anuncio : '');
     const { rows: srt0, st } = sortRows('vendas', rows, 'aprovada_em');
     const srt = srt0.slice(0, S.vendasLimit);
     const comTot = ap.reduce((s, v) => s + v.comissao, 0), est = es.reduce((s, v) => s + v.comissao, 0);
     const body = srt.map(v => {
       const stt = STATUS[v.status] || [v.status, 'gray'];
-      const orig = v.ad_id || v.campaign_id ? `<b>${esc(v.anuncio || '—')}</b><small>${esc(v.campanha)} › ${esc(v.conjunto)}</small>` : '<span class="badge warn">sem origem</span>';
+      const jor = window.PEDIDOS && window.PEDIDOS.jornadaHtml && (v.jor || v.bumps || v.pais) ? window.PEDIDOS.jornadaHtml(v.jor, v.bumps, v.pais, { compacto: true }) : '';   // v1.11: jornada do comprador
+      const orig = (v.ad_id || v.campaign_id ? `<b>${esc(v.anuncio || '—')}</b><small>${esc(v.campanha)} › ${esc(v.conjunto)}</small>` : '<span class="badge warn">sem origem</span>') + (v.bump_de ? '<small class="jor-bumpde">order bump do pedido ' + esc(v.bump_de) + '</small>' : '') + jor;
       const capi = v.capi === 'ok' ? '<span class="badge ok">enviado</span>' : v.capi ? `<span class="badge warn" title="${esc(v.capi)}">sem dados</span>` : '<span class="muted">—</span>';
       return `<tr class="${v.valida < 0 ? 'muted-row' : ''}"><td><b>${dm(v.dia)}</b> <span class="muted">${v.aprovada_em.slice(11)}</span><small class="muted" style="display:block;font-size:11.5px">${esc(v.transacao)}</small></td>
         <td class="nm l"><b>${esc(v.produto)}</b><small>${money(v.preco)} · ${esc(PAG[v.pagamento] || v.pagamento || '—')}</small></td><td class="${v.valida < 0 ? 'neg' : 'pos'}">${v.valida < 0 ? '−' : ''}${money(v.comissao)}</td>
@@ -582,7 +619,7 @@
     let html = '';
     if (S.error) html += `<div class="card" style="border-color:rgba(255,93,115,.5)"><b class="neg">Não foi possível carregar os dados ao vivo.</b><div class="muted" style="margin-top:4px">${esc(S.error)} Mostrando dados de exemplo por enquanto. <a href="#" id="lnkCfg" style="color:var(--acc)">Abrir configuração</a></div></div>`;
     const R = S.route;
-    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'subir' ? (window.SUBIR ? window.SUBIR.html() : '') : R === 'automacao' ? (window.AUTO ? window.AUTO.html() : '') : R === 'criativos' ? (window.CRIATIVOS ? window.CRIATIVOS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'atencao' ? pAtencao() : R === 'vendas' ? pVendas() : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
+    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'subir' ? (window.SUBIR ? window.SUBIR.html() : '') : R === 'automacao' ? (window.AUTO ? window.AUTO.html() : '') : R === 'criativos' ? (window.CRIATIVOS ? window.CRIATIVOS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'atencao' ? pAtencao() : R === 'vendas' ? pVendas() : R === 'pedidos' ? (window.PEDIDOS ? window.PEDIDOS.html() : '') : R === 'paises' ? (window.PAISES ? window.PAISES.html() : '') : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
     v.innerHTML = html;
     if (R === 'visao') chVisao(); if (R === 'horarios') chHorarios();
     if (R === 'ia' && window.IA) window.IA.mount();
@@ -590,6 +627,8 @@
     if (R === 'subir' && window.SUBIR) window.SUBIR.mount();
     if (R === 'automacao' && window.AUTO) window.AUTO.mount();
     if (R === 'criativos' && window.CRIATIVOS) window.CRIATIVOS.mount();
+    if (R === 'pedidos' && window.PEDIDOS) window.PEDIDOS.mount();
+    if (R === 'paises' && window.PAISES) window.PAISES.mount(); else if (window.PAISES && window.PAISES.parar) window.PAISES.parar();
     if (keepScroll) setY(y);
   }
 
@@ -627,6 +666,7 @@
     }
     if (S.metAberto && !t.closest('.met-panel') && !t.closest('[data-met="abrir"]')) { S.metAberto = false; render(true); }
     const xb = t.closest('#chips button'); if (xb) { if (xb.dataset.x === 'camp') { ui.camp = ''; ui.adset = ''; } else ui.adset = ''; saveUi(); chrome(); render(true); return; }
+    if (t.closest('.col-pux')) return;
     const th = t.closest('th[data-sk]'); if (th) { const k = th.dataset.sk, c = th.dataset.c, cur = S.sort[k]; S.sort[k] = cur && cur.col === c ? { col: c, dir: -cur.dir } : { col: c, dir: c === 'nome' || c === 'produto' || c === 'origem' ? 1 : -1 }; render(true); return; }
     const tr = t.closest('tr.click'); if (tr) {
       const lv = tr.dataset.lv, id = tr.dataset.id;
@@ -650,6 +690,9 @@
       cfg.vis = vis; metSalvar(lv, cfg, soAba); render(true); return;
     }
     if (ac === 'aba') { metSalvar(lv, cfg, !!e.target.checked); render(true); }
+  });
+  document.addEventListener('change', e => {
+    if (e.target && e.target.id === 'soAtivas') { LS.set('rhm_so_ativas', e.target.checked ? '1' : '0'); if (S.data) render(true); }
   });
   $('#campSel').addEventListener('change', e => { ui.camp = e.target.value; ui.adset = ''; saveUi(); chrome(); render(true); });
   ['#dIni', '#dFim'].forEach(s => $(s).addEventListener('change', () => { if ($('#dIni').value && $('#dFim').value) { ui.ini = $('#dIni').value; ui.fim = $('#dFim').value; ui.preset = 'custom'; saveUi(); chrome(); render(true); } }));
@@ -689,6 +732,64 @@
   ['resize', 'orientationchange', 'pageshow', 'focusout'].forEach(ev => window.addEventListener(ev, () => setTimeout(ajustarAltura, 60)));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => setTimeout(ajustarAltura, 60));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(ajustarAltura, 60); });
+
+
+  // puxador da coluna do nome + toque-e-segurar para ver o nome completo
+  (function puxadorNome() {
+    let drag = null, hold = null;
+    function dica(mostrar, x, y, txt) {
+      let el = document.getElementById('nomeDica');
+      if (!el) { el = document.createElement('div'); el.id = 'nomeDica'; el.className = 'nome-dica'; document.body.appendChild(el); }
+      if (!mostrar) { el.hidden = true; return; }
+      el.hidden = false; el.textContent = txt || '';
+      const w = el.offsetWidth || 200, h = el.offsetHeight || 40;
+      el.style.left = Math.max(8, Math.min((x || 0) - w / 2, innerWidth - w - 8)) + 'px';
+      el.style.top = Math.max(8, (y || 0) - h - 14) + 'px';
+    }
+    document.addEventListener('pointerdown', ev => {
+      const pux = ev.target.closest && ev.target.closest('.col-pux');
+      if (pux) {
+        ev.preventDefault(); ev.stopPropagation();
+        const lv = pux.dataset.pux, tbl = pux.closest('table');
+        const start = ev.clientX, w0 = (tbl && parseFloat(getComputedStyle(tbl).getPropertyValue('--nm-w'))) || nmLargura(lv) || (innerWidth < 860 ? 160 : 220);
+        drag = { lv, tbl, start, w0 };
+        pux.classList.add('arrastando');
+        document.body.classList.add('puxando-col');
+        try { pux.setPointerCapture(ev.pointerId); } catch (e) { /* ok */ }
+        return;
+      }
+      const cel = ev.target.closest && ev.target.closest('td.nm');
+      if (cel && !ev.target.closest('.col-pux')) {
+        const nome = cel.getAttribute('data-nome') || (cel.querySelector('b') && cel.querySelector('b').textContent) || '';
+        hold = { t: setTimeout(() => { hold.ok = true; dica(true, ev.clientX, ev.clientY, nome); }, 450), x: ev.clientX, y: ev.clientY };
+      }
+    });
+    document.addEventListener('pointermove', ev => {
+      if (drag) {
+        ev.preventDefault();
+        const w = Math.max(120, Math.min(560, drag.w0 + (ev.clientX - drag.start)));
+        drag.w = w;
+        if (drag.tbl) drag.tbl.style.setProperty('--nm-w', w + 'px');
+        return;
+      }
+      if (hold && (Math.abs(ev.clientX - hold.x) > 10 || Math.abs(ev.clientY - hold.y) > 10)) {
+        clearTimeout(hold.t); if (hold.ok) dica(false); hold = null;
+      }
+    });
+    function solta(ev) {
+      if (drag) {
+        const w = drag.w || drag.w0;
+        LS.set('rhm_nm_w_' + drag.lv, String(Math.round(w)));
+        const pux = ev && ev.target && ev.target.closest && ev.target.closest('.col-pux');
+        if (pux) pux.classList.remove('arrastando');
+        document.body.classList.remove('puxando-col');
+        drag = null;
+      }
+      if (hold) { clearTimeout(hold.t); if (hold.ok) setTimeout(() => dica(false), 1200); hold = null; }
+    }
+    document.addEventListener('pointerup', solta);
+    document.addEventListener('pointercancel', solta);
+  })();
 
   // início: 1) último painel salvo na hora  2) uma requisição só ao servidor, por trás
   chartDefaults(); route();
