@@ -29,13 +29,14 @@
       const k = chave(x);
       if (!g[k]) { g[k] = Object.assign({}, x, { ids: [x.id], n: 1 }); return; }
       const a = g[k];
-      ['gasto', 'imp', 'cliques', 'vendas', 'comissao', 'freqPeso', 'alc', 'lp', 'ck', 'estornos', 'fat'].forEach(f => { a[f] = (a[f] || 0) + (x[f] || 0); });
+      ['gasto', 'imp', 'cliques', 'vendas', 'comissao', 'freqPeso', 'alc', 'lp', 'ck', 'estornos', 'fat', 'v3s', 'thru', 'impVid'].forEach(f => { a[f] = (a[f] || 0) + (x[f] || 0); });
       a.ids.push(x.id); a.n++; if (a.camp !== x.camp) a.camp = 'várias campanhas';
     });
     return Object.keys(g).map(k => {
       const a = g[k], r = v => Math.round(v * 100) / 100;
       a.lucro = r(a.comissao - a.gasto); a.roas = a.gasto ? r(a.comissao / a.gasto) : null; a.cpa = a.vendas ? r(a.gasto / a.vendas) : null;
       a.ctr = a.imp ? r(a.cliques / a.imp * 100) : null; a.freq = a.freqPeso && a.imp ? r(a.freqPeso / a.imp) : null;
+      a.gancho = a.impVid && a.v3s ? r(a.v3s / a.impVid * 100) : null; a.retencao = a.v3s ? r((a.thru || 0) / a.v3s * 100) : null;
       return a;
     });
   }
@@ -68,6 +69,8 @@
     const fad = fadiga(r.fim);
     lista.sort(ORDENS[st.ordem][1]);
     const seg = Object.keys(ORDENS).map(k => `<button type="button" data-cr="ordem" data-v="${k}" class="${st.ordem === k ? 'on' : ''}">${ORDENS[k][0]}</button>`).join('');
+    const contaDe = {}; (d.gasto || []).forEach(g => { if (g.ad_id && g.conta) contaDe[g.ad_id] = g.conta; });
+    const vc = (t, v) => R().vidCls ? R().vidCls(t, v) : '';
     const itens = lista.slice(0, st.limite).map((x, i) => {
       const t = thumbDe(x), f = fad[chave(x)];
       const img = t ? `<img src="${esc(t)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'cr-ph',textContent:'🎬'}))">` : `<span class="cr-ph">${esc(iniciais(x.nome))}</span>`;
@@ -75,7 +78,8 @@
       const fb = f ? `<span class="badge ${f.forte ? 'bad' : 'warn'} cr-fad" title="Frequência ${n2(f.freq_b)} → ${n2(f.freq_a)} · CTR ${n2(f.ctr_b)}% → ${n2(f.ctr_a)}%">🥱 ${f.forte ? 'Fadiga forte' : 'Sinal de fadiga'}</span>` : '';
       return `<div class="cr-item ${f ? 'fad' : ''}"><div class="cr-rank">${med}</div><div class="cr-th">${img}</div>
         <div class="cr-info"><b class="cr-nome">${esc(x.nome || x.id)}</b><small class="muted">${esc(x.camp || '')}${x.n > 1 ? ' · ' + x.n + ' anúncios com este nome' : ''}</small>${fb}
-        <div class="cr-mets"><span><i>Vendas</i><b>${x.vendas}</b></span><span><i>CPA</i><b>${brl(x.cpa)}</b></span><span><i>ROAS</i><b class="${x.roas == null ? '' : x.roas >= 1 ? 'pos' : 'neg'}">${x.roas == null ? '—' : n2(x.roas) + 'x'}</b></span><span><i>CTR</i><b>${x.ctr == null ? '—' : n2(x.ctr) + '%'}</b></span><span><i>Gasto</i><b>${brl(x.gasto)}</b></span></div></div></div>`;
+        <div class="cr-mets"><span><i>Vendas</i><b>${x.vendas}</b></span><span><i>CPA</i><b>${brl(x.cpa)}</b></span><span><i>ROAS</i><b class="${x.roas == null ? '' : x.roas >= 1 ? 'pos' : 'neg'}">${x.roas == null ? '—' : n2(x.roas) + 'x'}</b></span><span><i>CTR</i><b>${x.ctr == null ? '—' : n2(x.ctr) + '%'}</b></span><span><i>Gasto</i><b>${brl(x.gasto)}</b></span>${x.gancho != null ? `<span><i>Gancho</i><b class="${vc('g', x.gancho)}">${n2(x.gancho)}%</b></span><span><i>Retenção</i><b class="${vc('r', x.retencao)}">${x.retencao == null ? '—' : n2(x.retencao) + '%'}</b></span>` : ''}</div>
+        ${window.CRIA ? `<button type="button" class="cri-btn" data-cri="${esc(x.ids[0])}" data-conta="${esc(contaDe[x.ids[0]] || '')}" data-nome="${esc(x.nome || '')}">🎬 Analisar criativo</button>` : ''}</div></div>`;
     }).join('');
     const nf = Object.keys(fad).length;
     const fadLista = nf ? Object.keys(fad).map(k => {

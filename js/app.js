@@ -44,9 +44,10 @@
     automacao: '<svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg>',
     atencao: '<svg viewBox="0 0 24 24"><path d="M12 3.6L2.6 20.2h18.8L12 3.6z"/><path d="M12 10v5.2"/><path d="M12 17.4v.6"/></svg>',
     pedidos: '<svg viewBox="0 0 24 24"><path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v15l-3-1.4-3 1.4-3-1.4-3 1.4V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg>',
+    quebras: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M14.5 6.5l5 5M19.5 6.5l-5 5"/></svg>',
     paises: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z"/></svg>'
   };
-  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['atencao', 'Atenção', 'Atenção'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['pedidos', 'Pedidos', 'Pedidos'], ['paises', 'Países', 'Países'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['criativos', 'Ranking de criativos', 'Criativos', true], ['automacao', 'Automação e alertas', 'Automação', true], ['subir', 'Subir campanhas', 'Subir', true], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // último com true = só no menu lateral (no celular abre pela engrenagem)
+  const ROUTES = [['visao', 'Visão geral', 'Visão'], ['atencao', 'Atenção', 'Atenção'], ['quebras', 'Onde gasta e não vende', 'Sem venda'], ['campanhas', 'Campanhas', 'Campanhas'], ['conjuntos', 'Conjuntos', 'Conjuntos'], ['anuncios', 'Anúncios', 'Anúncios'], ['vendas', 'Vendas', 'Vendas'], ['pedidos', 'Pedidos', 'Pedidos'], ['paises', 'Países', 'Países'], ['horarios', 'Horários e dias', 'Horários'], ['ia', 'Análise IA', 'IA'], ['criativos', 'Ranking de criativos', 'Criativos', true], ['automacao', 'Automação e alertas', 'Automação', true], ['subir', 'Subir campanhas', 'Subir', true], ['ajustes', 'Contas Meta e pixels', 'Contas', true]];   // último com true = só no menu lateral (no celular abre pela engrenagem)
 
   // ---------- dados ----------
   function endpoint() { return LS.get(K_END) || CFG.endpoint || ''; }
@@ -292,12 +293,13 @@
     const puxa = (key === 'campanha' || key === 'conjunto' || key === 'anuncio');
     return '<tr>' + cols.map(c => {
       const pux = (puxa && c.k === 'nome') ? '<i class="col-pux" data-pux="' + key + '" title="Arraste para alargar a coluna"></i>' : '';
-      return `<th data-sk="${key}" data-c="${c.k}" class="${st.col === c.k ? 'sorted' : ''} ${c.cls || ''} ${c.k === 'nome' && puxa ? 'nm' : ''}">${c.t}<span class="ar">${st.col === c.k ? (st.dir < 0 ? '▼' : '▲') : ''}</span>${pux}</th>`;
+      return `<th data-sk="${key}" data-c="${c.k}"${c.dica ? ' title="' + esc(c.dica) + '"' : ''} class="${st.col === c.k ? 'sorted' : ''} ${c.cls || ''} ${c.k === 'nome' && puxa ? 'nm' : ''}">${c.t}<span class="ar">${st.col === c.k ? (st.dir < 0 ? '▼' : '▲') : ''}</span>${pux}</th>`;
     }).join('') + '</tr>';
   }
 
   // ---------- status dos cliques (topo da Visão geral) ----------
   function ucNormaliza(d) {   // só no modo exemplo: converte "há X min" fixo em horário real
+    (d && d.ultimas_acoes || []).forEach(a => { if (a.demo_min != null) a.em = new Date(Date.now() - a.demo_min * 60000).toISOString(); });
     const u = d && d.ultimo_clique; if (!u) return;
     if (u.demo_min != null) u.ultimo_em = new Date(Date.now() - u.demo_min * 60000).toISOString();
     (u.por_pagina || []).forEach(p => { if (p.demo_min != null) p.ultimo_em = new Date(Date.now() - p.demo_min * 60000).toISOString(); });
@@ -404,10 +406,31 @@
     const last = f.vendas.slice().sort((a, b) => b.aprovada_em.localeCompare(a.aprovada_em)).slice(0, 6);
     const lastHtml = last.length ? last.map(v => `<div class="sm-row"><div class="nm"><b>${esc(v.produto)}</b><small>${dm(v.dia)} ${v.aprovada_em.slice(11)} · ${esc(v.anuncio || 'sem origem')}</small></div><div class="vl ${v.valida < 0 ? 'neg' : 'pos'}">${v.valida < 0 ? '−' : '+'}${money(v.comissao)}</div></div>`).join('') : '<div class="empty">Sem vendas.</div>';
     const extra = window.RESUMO ? window.RESUMO.html() : '';             // meta do dia + comparar períodos (js/resumo.js)
+    const uaHtml = ultimasAcoesHtml(f);
     return ucHtml() + hojeHtml + extra + kpis + maFaixa() + `<div class="grid two"><div class="card"><h3>Receita × Gasto por dia <span class="sub">linha = lucro</span></h3><div class="chart-wrap"><canvas id="chDia"></canvas></div></div>
       <div class="card"><h3>Top 3 anúncios <span class="sub">por lucro</span></h3><div class="top3">${top}</div></div></div>
-      <div class="grid two eq"><div class="card"><h3>Lucro por campanha</h3><div class="chart-wrap sm"><canvas id="chCamp"></canvas></div></div>
-      <div class="card"><h3>Últimas vendas <span class="sub"><a href="#/vendas" style="color:var(--acc);text-decoration:none">ver todas →</a></span></h3><div class="sales-mini">${lastHtml}</div></div></div>`;
+      <div class="grid two eq">${uaHtml}
+      <div class="card"><h3>Últimas vendas <span class="sub"><a href="#/vendas" style="color:var(--acc);text-decoration:none">ver todas →</a></span></h3><div class="sales-mini">${lastHtml}</div></div></div>
+      <div class="card"><h3>Lucro por campanha</h3><div class="chart-wrap sm"><canvas id="chCamp"></canvas></div></div>`;
+  }
+  // v1.12: "Últimas ações" — último clique no anúncio / no checkout, com o gasto do anúncio no período, posicionamento, aparelho e estado
+  const UA_IC = { clique: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5v9.2l-1.9-1.9a1.6 1.6 0 0 0-2.3 2.3l4.6 4.9A3.5 3.5 0 0 0 12 20h3.5a3.5 3.5 0 0 0 3.5-3.5V12a1.5 1.5 0 0 0-3 0v-.5a1.5 1.5 0 0 0-3 0V11a1.5 1.5 0 0 0-3 0V4.5a1.5 1.5 0 0 0-3 0z"/></svg>',
+    checkout: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.2 11h10.6L20 7H6.2"/><circle cx="9" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/></svg>' };
+  function ultimasAcoesHtml(f) {
+    const lista = ((S.data && S.data.ultimas_acoes) || []).slice().sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 6);
+    const gastoAd = {}, nomeAd = {};
+    C.byLevel(f, 'anuncio').forEach(a => { gastoAd[a.id] = a.gasto; });
+    (S.data.gasto || []).forEach(g => { if (g.ad_id && g.anuncio) nomeAd[g.ad_id] = g.anuncio; });
+    const rows = lista.map(a => {
+      const nome = a.nome || nomeAd[a.ad] || (a.ad ? 'anúncio …' + String(a.ad).slice(-6) : 'sem anúncio (acesso direto)');
+      const titulo = (a.t === 'checkout' ? 'Último clique no checkout - ' : 'Último clique no anúncio - ') + nome;
+      const linha = [C.posicaoNome ? C.posicaoNome(a.term) : a.term, a.disp, a.uf].filter(Boolean).join(' · ');
+      const g = a.ad && gastoAd[a.ad] != null ? money(gastoAd[a.ad]) : '—';
+      return `<div class="ad ua-row ${a.t === 'checkout' ? 'ck' : ''}"><div class="rk ua-ic">${UA_IC[a.t === 'checkout' ? 'checkout' : 'clique']}</div>
+        <div class="nm"><b title="${esc(titulo)}">${esc(titulo)}</b><small class="ua-hora">${esc(a.em && !isNaN(Date.parse(a.em)) ? quandoSp(a.em) : '')}</small><small class="ua-det">${esc(linha || 'sem posicionamento/aparelho (script antigo na página)')}</small></div>
+        <div class="nu"><b title="Gasto deste anúncio no período">${g}</b></div></div>`;
+    }).join('');
+    return `<div class="card ua-card"><h3>Últimas ações <span class="sub">por horário</span></h3><div class="top3">${rows || '<div class="empty">Nenhum clique registrado ainda. Com o script v1.12 na página aparecem os cliques no anúncio e no checkout, com posicionamento, aparelho e estado.</div>'}</div></div>`;
   }
   function chVisao() {
     const r = rng(), f = flt(r);
@@ -447,9 +470,15 @@
     { k: 'taxa_compra', t: 'Checkout → venda', fmt: 'pct' },
     { k: 'conv', t: 'Clique → venda', fmt: 'pct' },
     { k: 'fat', t: 'Faturamento', fmt: 'money' },
-    { k: 'estornos', t: 'Estornos', fmt: 'num', cls: x => x.estornos ? 'neg' : 'zero' }
+    { k: 'estornos', t: 'Estornos', fmt: 'num', cls: x => x.estornos ? 'neg' : 'zero' },
+    { k: 'gancho', t: 'Gancho', fmt: 'pctv', cls: x => vidCls('g', x.gancho), dica: 'Gancho = visualizações de 3 s ÷ impressões (só vídeo)' },
+    { k: 'retencao', t: 'Retenção', fmt: 'pctv', cls: x => vidCls('r', x.retencao), dica: 'Retenção = ThruPlays ÷ visualizações de 3 s (só vídeo)' }
   ];
-  const METRICAS_PADRAO = ['gasto', 'vendas', 'comissao', 'lucro', 'roas', 'cpa', 'roi', 'ctr', 'estornos'];
+  const METRICAS_PADRAO = ['gasto', 'vendas', 'comissao', 'lucro', 'roas', 'cpa', 'roi', 'ctr', 'gancho', 'retencao', 'estornos'];
+  // v1.12: faixas de cor de Gancho e Retenção (ajustáveis no painel Métricas)
+  const K_FX = 'rhm_video_faixas', FX_PADRAO = { g_vm: 20, g_vd: 30, r_vm: 25, r_vd: 40 };
+  function fxLer() { let o = {}; try { o = JSON.parse(LS.get(K_FX) || '{}'); } catch (e) { o = {}; } const out = {}; Object.keys(FX_PADRAO).forEach(k => { const v = Number(o[k]); out[k] = isFinite(v) && v >= 0 && v <= 100 ? v : FX_PADRAO[k]; }); if (out.g_vd < out.g_vm) out.g_vd = out.g_vm; if (out.r_vd < out.r_vm) out.r_vd = out.r_vm; return out; }
+  function vidCls(tipo, v) { if (v == null) return ''; const f = fxLer(), vm = f[tipo + '_vm'], vd = f[tipo + '_vd']; return v < vm ? 'vf-ruim' : v > vd ? 'vf-bom' : 'vf-medio'; }
   const MET_ALL = METRICAS.map(m => m.k);
   const metBy = k => METRICAS.filter(m => m.k === k)[0];
   function metSan(cfg) {
@@ -460,7 +489,14 @@
     if (!vis.length) vis = METRICAS_PADRAO.slice();
     return { vis: vis, ordem: ordem };
   }
-  function metLer() { try { return JSON.parse(LS.get(K_MET) || '{}'); } catch (e) { return {}; } }
+  function metLer() {
+    let raw; try { raw = JSON.parse(LS.get(K_MET) || '{}'); } catch (e) { raw = {}; }
+    if (raw && !raw.v12 && (raw.vis || raw.aba)) {                          // v1.12: mostra Gancho e Retenção uma vez para quem já tinha escolhido as métricas
+      const add = c => { if (c && Array.isArray(c.vis)) ['gancho', 'retencao'].forEach(k => { if (c.vis.indexOf(k) < 0) c.vis.push(k); }); };
+      add(raw); Object.keys(raw.aba || {}).forEach(k => add(raw.aba[k])); raw.v12 = 1; LS.set(K_MET, JSON.stringify(raw));
+    }
+    return raw || {};
+  }
   function metCfg(level) {
     const raw = metLer();
     if (raw.aba && raw.aba[level] && raw.aba[level].vis) return metSan(raw.aba[level]);
@@ -482,6 +518,7 @@
     if (m.fmt === 'money') return money(v);
     if (m.fmt === 'ratio') return ratio(v);
     if (m.fmt === 'pct') return pct(v);
+    if (m.fmt === 'pctv') return v == null ? '' : pct(v);              // vazio quando não é vídeo
     if (m.fmt === 'n2') return v == null ? '—' : n2.format(v);
     return num(v);
   }
@@ -503,6 +540,12 @@
       <p class="met-hint">Marque o que aparece e use as setas para reordenar. Vale para Campanhas, Conjuntos e Anúncios, salvo se marcar “só nesta aba”.</p>
       <div class="met-list">${itens}</div>
       <label class="met-aba" data-met="aba" data-lv="${level}"><input type="checkbox" ${soAba ? 'checked' : ''}>Só nesta aba (${esc(rot)})</label>
+      ${(() => { const f = fxLer(), inp = (k, v) => `<input type="number" inputmode="decimal" min="0" max="100" step="1" data-fx="${k}" value="${v}" aria-label="${k}">`;
+        return `<div class="met-fx"><b>Cores de Gancho e Retenção</b>
+          <p class="met-hint">Gancho = views de 3 s ÷ impressões · Retenção = ThruPlays ÷ views de 3 s. Vazio = anúncio sem vídeo.</p>
+          <div class="met-fx-l"><span>Gancho</span><span class="vf-ruim">vermelho abaixo de</span>${inp('g_vm', f.g_vm)}%<span class="vf-bom">verde acima de</span>${inp('g_vd', f.g_vd)}%</div>
+          <div class="met-fx-l"><span>Retenção</span><span class="vf-ruim">vermelho abaixo de</span>${inp('r_vm', f.r_vm)}%<span class="vf-bom">verde acima de</span>${inp('r_vd', f.r_vd)}%</div>
+          <small class="muted">Entre os dois: amarelo. Padrão: Gancho 20–30%, Retenção 25–40%.</small></div>`; })()}
       <button type="button" class="btn ghost met-reset" data-met="padrao" data-lv="${level}">Restaurar padrão</button>
     </div>`;
   }
@@ -516,16 +559,18 @@
     const tot = (C.sumRows ? C.sumRows(rows) : C.totals(f));
     const cfg = metCfg(level);
     const metCols = cfg.ordem.map(metBy).filter(m => m && cfg.vis.indexOf(m.k) >= 0);
-    const cols = [{ k: 'nome', t: { campanha: 'Campanha', conjunto: 'Conjunto', anuncio: 'Anúncio' }[level] }].concat(metCols.map(m => ({ k: m.k, t: m.t })));
+    const cols = [{ k: 'nome', t: { campanha: 'Campanha', conjunto: 'Conjunto', anuncio: 'Anúncio' }[level] }].concat(metCols.map(m => ({ k: m.k, t: m.t, dica: m.dica })));
     const { rows: srt, st } = sortRows(level, rows, 'lucro');
     const sub = x => level === 'campanha' ? `ID ${esc(x.id)}` : level === 'conjunto' ? esc(x.camp) : esc(x.conj) + ' · ' + esc(x.camp);
     const tds = (x, so) => metCols.map(m => `<td class="${m.cls ? m.cls(x) : ''}">${metFmt(m, x, so)}</td>`).join('');
+    const contaDe = {}; if (level === 'anuncio') (S.data.gasto || []).forEach(g => { if (g.ad_id && g.conta) contaDe[g.ad_id] = g.conta; });
+    const criBtn = x => level === 'anuncio' && window.CRIA ? `<button type="button" class="cri-btn" data-cri="${esc(x.id)}" data-conta="${esc(contaDe[x.id] || '')}" data-nome="${esc(x.nome || '')}">🎬 Analisar criativo</button>` : '';
     const body = srt.map(x => {
       const so = x.id === '(sem origem)';
       const go = so ? 'Ver vendas →' : level === 'campanha' ? 'Ver conjuntos →' : level === 'conjunto' ? 'Ver anúncios →' : '';
       const nome = so ? 'Sem origem' : (x.nome || x.id);
       return `<tr class="${go ? 'click' : ''} ${so ? 'muted-row' : ''}" data-lv="${level}" data-id="${esc(x.id)}" data-camp="${esc(x.campId)}">
-        <td class="nm" data-nome="${esc(nome)}" title="${esc(nome)}"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${so || !window.GER ? '' : window.GER.ctrl(level, x)}${go ? `<span class="go">${go}</span>` : ''}</td>
+        <td class="nm" data-nome="${esc(nome)}" title="${esc(nome)}"><b>${so ? 'Sem origem' : esc(x.nome || x.id)}</b><small>${so ? 'vendas sem src (orgânico, link direto…)' : sub(x)}</small>${so || !window.GER ? '' : window.GER.ctrl(level, x)}${so ? '' : criBtn(x)}${go ? `<span class="go">${go}</span>` : ''}</td>
         ${tds(x, so)}</tr>`;
     }).join('');
     const totLbl = soAt ? 'Total (só ativas · ' + nVis + ' de ' + nTodos + ')' : 'Total';
@@ -619,7 +664,7 @@
     let html = '';
     if (S.error) html += `<div class="card" style="border-color:rgba(255,93,115,.5)"><b class="neg">Não foi possível carregar os dados ao vivo.</b><div class="muted" style="margin-top:4px">${esc(S.error)} Mostrando dados de exemplo por enquanto. <a href="#" id="lnkCfg" style="color:var(--acc)">Abrir configuração</a></div></div>`;
     const R = S.route;
-    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'subir' ? (window.SUBIR ? window.SUBIR.html() : '') : R === 'automacao' ? (window.AUTO ? window.AUTO.html() : '') : R === 'criativos' ? (window.CRIATIVOS ? window.CRIATIVOS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'atencao' ? pAtencao() : R === 'vendas' ? pVendas() : R === 'pedidos' ? (window.PEDIDOS ? window.PEDIDOS.html() : '') : R === 'paises' ? (window.PAISES ? window.PAISES.html() : '') : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
+    html += R === 'ajustes' ? (window.CONTAS ? window.CONTAS.html() : '') : R === 'subir' ? (window.SUBIR ? window.SUBIR.html() : '') : R === 'automacao' ? (window.AUTO ? window.AUTO.html() : '') : R === 'criativos' ? (window.CRIATIVOS ? window.CRIATIVOS.html() : '') : R === 'ia' ? (window.IA ? window.IA.html() : '') : R === 'visao' ? pVisao() : R === 'atencao' ? pAtencao() : R === 'vendas' ? pVendas() : R === 'pedidos' ? (window.PEDIDOS ? window.PEDIDOS.html() : '') : R === 'paises' ? (window.PAISES ? window.PAISES.html() : '') : R === 'quebras' ? (window.QUEBRAS ? window.QUEBRAS.html() : '') : R === 'horarios' ? pHorarios() : tabela({ campanhas: 'campanha', conjuntos: 'conjunto', anuncios: 'anuncio' }[R], TITLES[R][0], TITLES[R][1]);
     v.innerHTML = html;
     if (R === 'visao') chVisao(); if (R === 'horarios') chHorarios();
     if (R === 'ia' && window.IA) window.IA.mount();
@@ -628,6 +673,7 @@
     if (R === 'automacao' && window.AUTO) window.AUTO.mount();
     if (R === 'criativos' && window.CRIATIVOS) window.CRIATIVOS.mount();
     if (R === 'pedidos' && window.PEDIDOS) window.PEDIDOS.mount();
+    if (R === 'quebras' && window.QUEBRAS) window.QUEBRAS.mount();
     if (R === 'paises' && window.PAISES) window.PAISES.mount(); else if (window.PAISES && window.PAISES.parar) window.PAISES.parar();
     if (keepScroll) setY(y);
   }
@@ -692,6 +738,12 @@
     if (ac === 'aba') { metSalvar(lv, cfg, !!e.target.checked); render(true); }
   });
   document.addEventListener('change', e => {
+    const fx = e.target && e.target.dataset && e.target.dataset.fx; if (!fx) return;
+    const o = fxLer(), v = Number(String(e.target.value).replace(',', '.'));
+    if (isFinite(v) && v >= 0 && v <= 100) { o[fx] = v; LS.set(K_FX, JSON.stringify(o)); }
+    render(true);
+  });
+  document.addEventListener('change', e => {
     if (e.target && e.target.id === 'soAtivas') { LS.set('rhm_so_ativas', e.target.checked ? '1' : '0'); if (S.data) render(true); }
   });
   $('#campSel').addEventListener('change', e => { ui.camp = e.target.value; ui.adset = ''; saveUi(); chrome(); render(true); });
@@ -720,7 +772,8 @@
   // ponte para js/pwa.js
   window.RHM = { data: () => S.data, endpoint, key: () => LS.get(K_KEY), cfg: CFG, route: () => S.route, render: () => { if (S.data) render(true); },
     periodo: () => rng(), filtrado: (extra) => flt(rng(), extra), filtrar: (r, extra) => flt(r, extra), hoje: () => hoje(), live: () => isLive(),
-    setY, getY, moeda: () => (MO ? MO.cod() : 'BRL') };
+    setY, getY, moeda: () => (MO ? MO.cod() : 'BRL'), money: v => money(v), quando: iso => quandoSp(iso), ui: () => ({ camp: ui.camp, adset: ui.adset }),
+    post: (action, extra) => postAcao(action, extra), erroTexto: m => erroTexto(m), vidCls: (t, v) => vidCls(t, v) };
 
   // altura real da tela no iPhone (a barra de baixo fica presa no fim, mesmo depois do teclado / de voltar ao app)
   function ajustarAltura() {

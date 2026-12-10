@@ -46,14 +46,17 @@
     t.taxa_lp = t.cliques && t.lp ? r2(t.lp / t.cliques * 100) : null;
     t.taxa_checkout = t.lp && t.ck ? r2(t.ck / t.lp * 100) : null;
     t.taxa_compra = t.ck ? r2(t.vendas / t.ck * 100) : null;
+    t.gancho = t.impVid && t.v3s ? r2(t.v3s / t.impVid * 100) : null;       // v1.12: views de 3 s ÷ impressões (só anúncios de vídeo)
+    t.retencao = t.v3s && t.thru ? r2(t.thru / t.v3s * 100) : (t.v3s ? 0 : null);   // ThruPlays ÷ views de 3 s
     t.gasto = r2(t.gasto); t.comissao = r2(t.comissao); t.fat = r2(t.fat || 0);
     return t;
   }
-  const zero = () => ({ gasto: 0, imp: 0, cliques: 0, vendas: 0, comissao: 0, estornos: 0, semOrigem: 0, fat: 0, alc: 0, lp: 0, ck: 0, freqPeso: 0 });
+  const zero = () => ({ gasto: 0, imp: 0, cliques: 0, vendas: 0, comissao: 0, estornos: 0, semOrigem: 0, fat: 0, alc: 0, lp: 0, ck: 0, freqPeso: 0, v3s: 0, thru: 0, impVid: 0 });
   function addSpend(t, g) {
     t.gasto += +g.gasto || 0; t.imp += +g.impressoes || 0; t.cliques += +g.cliques_link || 0;
     t.alc += +g.alcance || 0; t.lp += +g.lp_views || 0; t.ck += +g.checkouts || 0;
     if (g.frequencia) t.freqPeso += (+g.frequencia) * (+g.impressoes || 0);
+    if (+g.v3s > 0) { t.v3s += +g.v3s; t.thru += +g.thru || 0; t.impVid += +g.impressoes || 0; }
   }
   function addSale(t, v) {
     if (v.valida === 1) { t.vendas++; t.comissao += Number(v.comissao) || 0; t.fat += Number(v.preco) || 0; if (semOrigem(v)) t.semOrigem++; }
@@ -73,6 +76,7 @@
       t.vendas += +r.vendas || 0; t.comissao += +r.comissao || 0; t.estornos += +r.estornos || 0;
       t.fat += +r.fat || 0; t.alc += +r.alc || 0; t.lp += +r.lp || 0; t.ck += +r.ck || 0;
       t.freqPeso += +r.freqPeso || ((+r.freq || 0) * (+r.imp || 0));
+      t.v3s += +r.v3s || 0; t.thru += +r.thru || 0; t.impVid += +r.impVid || 0;
     });
     return derive(t);
   }
@@ -320,12 +324,42 @@
       ['campaign_id', 'adset_id', 'ad_id'].forEach(k => { o[k] = String(o[k] == null ? '' : o[k]); });
       o.campanha = (nm.c || {})[o.campaign_id] || ''; o.conjunto = (nm.s || {})[o.adset_id] || ''; o.anuncio = (nm.a || {})[o.ad_id] || '';
       if (o.gasto_orig == null) delete o.gasto_orig; if (o.moeda == null) delete o.moeda;
+      if (o.v3s == null) delete o.v3s; if (o.thru == null) delete o.thru;
       return o;
     });
     delete d.gasto_fmt; delete d.gasto_cols; delete d.gasto_nomes;
     return d;
   }
 
-  root.Calc = { decodificar, r2, addDays, diffDays, dayToDate, range, previous, filter, totals, sumRows, byLevel, byDay, byHour, byWeekday, campaigns, semOrigem, atencao, atencaoCfg, ATENCAO_PADRAO, atencaoBrl, atencaoPct };
+  // ---------- v1.12: nomes legíveis ----------
+  const PLAT = { facebook: 'Facebook', fb: 'Facebook', instagram: 'Instagram', ig: 'Instagram', messenger: 'Messenger', audience_network: 'Audience Network', an: 'Audience Network', audience: 'Audience Network', threads: 'Threads', whatsapp: 'WhatsApp', oculus: 'Meta Quest' };
+  const POS = [[/explore_grid|explore_home/, 'Explorar (grade)'], [/explore/, 'Explorar'], [/profile_reels/, 'Reels do perfil'], [/profile_feed|profile/, 'Feed do perfil'], [/reels_overlay|overlay/, 'Anúncios nos Reels'],
+    [/reels/, 'Reels'], [/stor(y|ies)/, 'Stories'], [/marketplace/, 'Marketplace'], [/right_?(hand_)?column/, 'Coluna da direita'], [/instream|in_stream/, 'Vídeos in-stream'],
+    [/video_feeds/, 'Feed de vídeos'], [/search/, 'Resultados da busca'], [/inbox/, 'Caixa de entrada'], [/notification/, 'Notificações'], [/rewarded/, 'Vídeo premiado'],
+    [/classic|native|banner|interstitial/, 'Apps e sites'], [/status/, 'Status'], [/feed/, 'Feed']];
+  /** posicionamento legível: (plataforma, posição) do Meta ou o valor do {{placement}} (ex.: "Instagram_Stories", "Facebook_Mobile_Feed") */
+  function posicaoNome(plat, pos) {
+    let p = String(plat || '').toLowerCase().trim(), q = String(pos || '').toLowerCase().trim();
+    if (/\{\{|%7B/i.test(p + q)) return '';                                     // macro não preenchida ({{placement}})
+    if (/^(others?|outros|unknown|desconhecido)$/.test(p) && !q) return 'Outros';
+    if (!q && p) { const t = p.replace(/[\s-]+/g, '_'); const m = t.match(/^(facebook|fb|instagram|ig|messenger|audience_network|audience|an|threads|whatsapp)(?:_|$)(.*)$/); if (m) { p = m[1]; q = m[2]; } else { q = t; p = ''; } }
+    q = q.replace(/[\s-]+/g, '_').replace(/^(facebook|instagram|messenger|threads|whatsapp)_/, '').replace(/(^|_)(mobile|desktop|app)(?=_|$)/g, '$1');
+    const pl = PLAT[p.replace(/[\s-]+/g, '_')] || (p ? p.charAt(0).toUpperCase() + p.slice(1) : '');
+    if (!q || q === 'unknown') return pl || 'Outros';
+    const hit = POS.find(x => x[0].test(q));
+    const ps = hit ? hit[1] : q.replace(/_+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
+    return pl ? pl + ' ' + ps : ps;
+  }
+  const UF_NOME = { ACRE: 'AC', ALAGOAS: 'AL', AMAPA: 'AP', AMAZONAS: 'AM', BAHIA: 'BA', CEARA: 'CE', 'DISTRITO FEDERAL': 'DF', 'FEDERAL DISTRICT': 'DF', 'ESPIRITO SANTO': 'ES', GOIAS: 'GO',
+    MARANHAO: 'MA', 'MATO GROSSO': 'MT', 'MATO GROSSO DO SUL': 'MS', 'MINAS GERAIS': 'MG', PARA: 'PA', PARAIBA: 'PB', PARANA: 'PR', PERNAMBUCO: 'PE', PIAUI: 'PI', 'RIO DE JANEIRO': 'RJ',
+    'RIO GRANDE DO NORTE': 'RN', 'RIO GRANDE DO SUL': 'RS', RONDONIA: 'RO', RORAIMA: 'RR', 'SANTA CATARINA': 'SC', 'SAO PAULO': 'SP', SERGIPE: 'SE', TOCANTINS: 'TO' };
+  /** "São Paulo (state)" / "Federal District" / "SP" → "SP" (vazio se não for estado do Brasil) */
+  function ufDeNome(v) {
+    const t = String(v || '').trim(); if (/^[A-Za-z]{2}$/.test(t)) return Object.values(UF_NOME).indexOf(t.toUpperCase()) >= 0 ? t.toUpperCase() : '';
+    const k = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\((STATE|ESTADO)\)/g, '').replace(/\s+/g, ' ').trim();
+    return UF_NOME[k] || '';
+  }
+
+  root.Calc = { posicaoNome, ufDeNome, decodificar, r2, addDays, diffDays, dayToDate, range, previous, filter, totals, sumRows, byLevel, byDay, byHour, byWeekday, campaigns, semOrigem, atencao, atencaoCfg, ATENCAO_PADRAO, atencaoBrl, atencaoPct };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : (typeof module !== 'undefined' ? module.exports = {} : this));
