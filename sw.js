@@ -5,7 +5,7 @@
  * Se a página do servidor for de outra versão, pede a atualização do service worker (que troca tudo de uma vez, sem misturar versões).
  * Os dados do painel passam direto para a rede (o próprio app mostra os últimos dados salvos enquanto espera).
  */
-const VERSION = 'v1.12.0-e6765dd2f0';
+const VERSION = 'v1.13.0-3b9f061549';
 const SHELL_CACHE = 'rastreador-shell-' + VERSION;
 const DATA_CACHE = 'rastreador-dados';            // dados ao vivo (sobrevivem a trocas de versão)
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'js/moeda.js', 'js/calc.js', 'js/app.js', 'js/pwa.js', 'js/ia.js', 'js/contas.js', 'js/subir.js', 'js/gerenciar.js', 'js/resumo.js', 'js/criativos.js', 'js/auto.js', 'js/pedidos.js', 'js/paises.js', 'js/quebras.js', 'js/criativo-ia.js', 'js/globo.js', 'data/mundo.json', 'vendor/chart.umd.js',

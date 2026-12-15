@@ -11,8 +11,8 @@
   const DEMO = () => ({
     ok: true,
     conexoes: [
-      { id: 'c1a2b3c4', nome: 'Perfil Dayane — BM Principal', origem: 'app', ativo: true, tem_token: true, token_mascarado: '••••••••k9Qz', contas: ['act_1048223310', 'act_1048223311'] },
-      { id: 'c5d6e7f8', nome: 'Perfil 2 — BM Loja B', origem: 'app', ativo: true, tem_token: true, token_mascarado: '••••••••Tm4A', contas: ['act_2230099841'] }
+      { id: 'c1a2b3c4', nome: 'Perfil Dayane — BM Principal', origem: 'app', ativo: true, tem_token: true, token_mascarado: '••••••••k9Qz', contas: ['act_1048223310', 'act_1048223311'], siglas: { act_1048223310: 'Bm2ca1' } },
+      { id: 'c5d6e7f8', nome: 'Perfil 2 — BM Loja B', origem: 'app', ativo: true, tem_token: true, token_mascarado: '••••••••Tm4A', contas: ['act_2230099841'], siglas: {} }
     ],
     pixels: [
       { id: 'p1111111', nome: 'Pixel Método Você no Azul', origem: 'app', pixel_id: '1234567890123456', tem_token: true, token_mascarado: '••••••••AA11', dominios: ['dayane.com.br/metodo-azul'], produtos: ['3851201'], padrao: false },
@@ -31,7 +31,10 @@
     { id: 'act_1048200555', nome: 'Conta antiga', status: 'Desativada', ativa: false, business: 'BM Principal' }
   ];
 
-  const st = { dados: null, modo: '', loading: false, erro: '', msg: null, cx: null, px: null, ocupado: '', al: null, alSalvando: false, at: null, atSalvando: false };
+  const SIGLA_RE = /[^\p{L}\p{N}._-]/gu;
+  const siglaLimpa = v => String(v == null ? '' : v).trim().replace(/\s+/g, '').replace(SIGLA_RE, '').slice(0, 20);
+  const siglasLimpas = (o, contas) => { const r = {}; (contas || []).forEach(id => { const x = siglaLimpa((o || {})[id]); if (x) r[id] = x; }); return r; };
+  const st = { sg: null, dados: null, modo: '', loading: false, erro: '', msg: null, cx: null, px: null, ocupado: '', al: null, alSalvando: false, at: null, atSalvando: false };
   const msg = (t, tipo) => { st.msg = t ? { t, tipo: tipo || 'info' } : null; };
   const lista = v => String(v || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
 
@@ -92,7 +95,7 @@
   }
 
   // ---------- conexões ----------
-  const novoCx = c => ({ id: c ? c.id : '', nome: c ? c.nome : '', token: '', contas: c ? c.contas.slice() : [], achadas: null, buscando: false, salvando: false, maskTok: c ? c.token_mascarado : '', editando: !!c });
+  const novoCx = c => ({ id: c ? c.id : '', nome: c ? c.nome : '', token: '', contas: c ? c.contas.slice() : [], siglas: Object.assign({}, (c && c.siglas) || {}), achadas: null, buscando: false, salvando: false, maskTok: c ? c.token_mascarado : '', editando: !!c });
   async function buscarContas() {
     const f = st.cx; if (!f || f.buscando) return;
     if (!f.token.trim() && !f.id) { msg('Cole o token de acesso primeiro.', 'warn'); return redraw(); }
@@ -116,14 +119,27 @@
     f.salvando = true; msg(''); redraw();
     try {
       if (!live()) {
-        const d = st.demo, o = { id: f.id || ('cdemo' + Date.now()), nome: f.nome.trim(), origem: 'app', ativo: true, tem_token: true, token_mascarado: f.id ? f.maskTok : '••••••••demo', contas: f.contas.slice() };
+        const d = st.demo, o = { id: f.id || ('cdemo' + Date.now()), nome: f.nome.trim(), origem: 'app', ativo: true, tem_token: true, token_mascarado: f.id ? f.maskTok : '••••••••demo', contas: f.contas.slice(), siglas: siglasLimpas(f.siglas, f.contas) };
         const i = d.conexoes.findIndex(x => x.id === o.id); if (i >= 0) d.conexoes[i] = o; else d.conexoes.push(o);
       } else {
-        const j = await post('meta_salvar_conexao', { id: f.id || undefined, nome: f.nome.trim(), token: f.token.trim() || undefined, contas: f.contas });
+        const j = await post('meta_salvar_conexao', { id: f.id || undefined, nome: f.nome.trim(), token: f.token.trim() || undefined, contas: f.contas, siglas: siglasLimpas(f.siglas, f.contas) });
         if (!j.ok) throw new Error(erroTxt(j));
         aplicar(j);
       }
       st.cx = null; msg('Conexão salva. O gasto dessas contas entra na próxima sincronização (de hora em hora) — ou rode "Sincronizar gasto" no menu da planilha.', 'ok');
+    } catch (e) { msg(e.message, 'bad'); f.salvando = false; }
+    redraw();
+  }
+  // v1.13: só as siglas (serve também para a conexão que vem das Propriedades do script)
+  async function salvarSiglas() {
+    const f = st.sg; if (!f || f.salvando) return;
+    const cx = ((st.dados || {}).conexoes || []).find(x => x.id === f.id); if (!cx) { st.sg = null; return redraw(); }
+    const siglas = siglasLimpas(f.siglas, cx.contas);
+    f.salvando = true; msg(''); redraw();
+    try {
+      if (live()) { const j = await post('meta_salvar_siglas', { id: f.id, siglas }); if (!j.ok) throw new Error(erroTxt(j)); }
+      cx.siglas = siglas;
+      st.sg = null; msg('Siglas salvas. Elas entram no nome das campanhas em “Subir campanhas”.', 'ok');
     } catch (e) { msg(e.message, 'bad'); f.salvando = false; }
     redraw();
   }
@@ -189,8 +205,16 @@
     const ro = c.origem !== 'app';
     return `<div class="ct-item" data-id="${esc(c.id)}"><div class="ct-top"><div><b>${esc(c.nome)}</b>${ro ? ' <span class="badge gray">vem das Propriedades do script</span>' : ''}${c.ativo ? '' : ' <span class="badge warn">pausada</span>'}
       <div class="ct-sub">Token: <code>${esc(c.token_mascarado || '—')}</code></div></div>
-      ${ro ? '' : `<div class="ct-btns"><button class="btn" data-ct="cx-edit" data-id="${esc(c.id)}">Editar</button><button class="btn ghost" data-ct="cx-del" data-id="${esc(c.id)}">Remover</button></div>`}</div>
-      <div class="ct-chips"><small>${c.contas.length} conta(s) de anúncio:</small> ${chips(c.contas, 'nenhuma conta marcada')}</div></div>`;
+      <div class="ct-btns"><button class="btn ghost" data-ct="sg-edit" data-id="${esc(c.id)}">Siglas</button>${ro ? '' : `<button class="btn" data-ct="cx-edit" data-id="${esc(c.id)}">Editar</button><button class="btn ghost" data-ct="cx-del" data-id="${esc(c.id)}">Remover</button>`}</div></div>
+      <div class="ct-chips"><small>${c.contas.length} conta(s) de anúncio:</small> ${c.contas.length ? c.contas.map(x => `<span class="ct-chip">${esc(x)}${(c.siglas || {})[x] ? ' · <b>' + esc(c.siglas[x]) + '</b>' : ''}</span>`).join('') : '<span class="muted">nenhuma conta marcada</span>'}</div>
+      ${st.sg && st.sg.id === c.id ? hSgForm(c) : ''}</div>`;
+  }
+  function hSgForm(c) {
+    const f = st.sg;
+    return `<div class="ct-form ct-sg"><h4>Sigla curta de cada conta</h4>
+      <p class="ct-fine">Vai no fim do nome das campanhas quando você usa o modelo de nome (ex.: <code>[14/12/26] ROBO AD2 - Bm2ca1</code>). Só letras, números, ponto, hífen e _ (até 20). Vazio = o app cria uma a partir do nome da conta.</p>
+      ${c.contas.map(id => `<label class="ct-sg-l"><span>${esc(id)}</span><input data-ct-sg="${esc(id)}" value="${esc(f.siglas[id] || '')}" placeholder="Ex.: Bm2ca1" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join('')}
+      <div class="ct-actions"><button class="btn primary" data-ct="sg-salvar" ${f.salvando ? 'disabled' : ''}>${f.salvando ? 'Salvando…' : 'Salvar siglas'}</button><button class="btn ghost" data-ct="sg-cancelar">Cancelar</button></div></div>`;
   }
   function hCxForm() {
     const f = st.cx; if (!f) return '';
@@ -198,11 +222,13 @@
     const lst = achadas ? `<div class="ct-list"><div class="ct-list-h"><b>${achadas.length} conta(s) neste token</b><span><button class="btn ghost" data-ct="cx-todas">Marcar ativas</button><button class="btn ghost" data-ct="cx-nenhuma">Limpar</button></span></div>` +
       achadas.map(a => `<label class="ct-chk"><input type="checkbox" data-ct-conta="${esc(a.id)}" ${sel.indexOf(a.id) >= 0 ? 'checked' : ''}><span><b>${esc(a.nome || a.id)}</b><small>${esc(a.id)}${a.business ? ' · ' + esc(a.business) : ''} · ${esc(a.status)}</small></span></label>`).join('') + '</div>'
       : (sel.length ? `<div class="ct-chips"><small>Contas já marcadas:</small> ${chips(sel, '')}</div>` : '');
+    const sgs = sel.length ? `<div class="ct-sg"><div class="ct-label">Sigla curta de cada conta <span class="muted">(opcional; usada no nome das campanhas, ex.: Bm2ca1)</span></div>${sel.map(id => { const a = (achadas || []).find(x => x.id === id); return `<label class="ct-sg-l"><span>${esc(a && a.nome ? a.nome : id)}</span><input data-ct-sg="${esc(id)}" value="${esc(f.siglas[id] || '')}" placeholder="Ex.: Bm2ca1" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`; }).join('')}</div>` : '';
     return `<div class="ct-form"><h4>${f.editando ? 'Editar conexão' : 'Nova conexão (perfil / BM)'}</h4>
       <label>Nome<input data-ct-in="cx-nome" value="${esc(f.nome)}" placeholder="Ex.: Perfil Dayane — BM Principal" maxlength="60" autocomplete="off"></label>
       <label>Token de acesso do Meta<input type="password" data-ct-in="cx-token" value="${esc(f.token)}" placeholder="${f.editando ? 'deixe vazio para manter o token ' + esc(f.maskTok) : 'cole o token (ele não é mostrado de novo)'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <div class="ct-actions"><button class="btn primary" data-ct="cx-buscar" ${f.buscando ? 'disabled' : ''}>${f.buscando ? 'Buscando…' : '🔎 Buscar contas'}</button></div>
       ${lst}
+      ${sgs}
       <div class="ct-actions"><button class="btn primary" data-ct="cx-salvar" ${f.salvando ? 'disabled' : ''}>${f.salvando ? 'Salvando…' : 'Salvar conexão'}</button><button class="btn ghost" data-ct="cx-cancelar">Cancelar</button></div></div>`;
   }
   function hPx(p) {
@@ -290,6 +316,8 @@
   // ---------- eventos ----------
   const FORM = { 'cx-nome': ['cx', 'nome'], 'cx-token': ['cx', 'token'], 'px-nome': ['px', 'nome'], 'px-id': ['px', 'pixel_id'], 'px-token': ['px', 'token'], 'px-outros': ['px', 'outros'], 'px-paginas': ['px', 'paginas'] };
   document.addEventListener('input', e => {
+    const sg = e.target && e.target.dataset && e.target.dataset.ctSg;
+    if (sg) { const alvo = st.sg || st.cx; if (alvo) alvo.siglas[sg] = e.target.value; return; }
     const k = e.target && e.target.dataset && e.target.dataset.ctIn; if (!k) return;
     if (FORM[k]) st[FORM[k][0]][FORM[k][1]] = e.target.value;
     else if (k === 'al-min' && st.al) st.al.min = e.target.value;
@@ -300,7 +328,7 @@
   });
   document.addEventListener('change', e => {
     const t = e.target; if (!t || !t.dataset) return;
-    if (t.dataset.ctConta !== undefined && st.cx) { const i = st.cx.contas.indexOf(t.dataset.ctConta); if (t.checked && i < 0) st.cx.contas.push(t.dataset.ctConta); if (!t.checked && i >= 0) st.cx.contas.splice(i, 1); }
+    if (t.dataset.ctConta !== undefined && st.cx) { const i = st.cx.contas.indexOf(t.dataset.ctConta); if (t.checked && i < 0) st.cx.contas.push(t.dataset.ctConta); if (!t.checked && i >= 0) st.cx.contas.splice(i, 1); redraw(); }
     else if (t.dataset.ctProd !== undefined && st.px) { const i = st.px.produtos.indexOf(t.dataset.ctProd); if (t.checked && i < 0) st.px.produtos.push(t.dataset.ctProd); if (!t.checked && i >= 0) st.px.produtos.splice(i, 1); }
     else if (t.dataset.ctIn === 'px-padrao' && st.px) st.px.padrao = t.checked;
     else if (t.dataset.ctIn === 'px-conexao' && st.px) st.px.conexao = t.value;
@@ -311,7 +339,10 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-ct]'); if (!b) return;
     const k = b.dataset.ct, d = st.dados || {};
-    if (k === 'cx-novo') { st.cx = novoCx(); msg(''); redraw(); }
+    if (k === 'sg-edit') { const c = (d.conexoes || []).find(x => x.id === b.dataset.id); st.sg = c ? { id: c.id, siglas: Object.assign({}, c.siglas || {}), salvando: false } : null; msg(''); redraw(); }
+    else if (k === 'sg-cancelar') { st.sg = null; redraw(); }
+    else if (k === 'sg-salvar') salvarSiglas();
+    else if (k === 'cx-novo') { st.cx = novoCx(); msg(''); redraw(); }
     else if (k === 'cx-edit') { st.cx = novoCx((d.conexoes || []).find(x => x.id === b.dataset.id)); msg(''); redraw(); }
     else if (k === 'cx-cancelar') { st.cx = null; msg(''); redraw(); }
     else if (k === 'cx-buscar') buscarContas();
@@ -334,7 +365,7 @@
 
   window.CONTAS = { html, mount() {
     const modo = live() ? 'live' : 'demo';
-    if (modo !== st.modo) { st.dados = null; st.al = null; st.at = null; st.cx = st.px = null; st.msg = null; st.erro = ''; }
+    if (modo !== st.modo) { st.dados = null; st.al = null; st.at = null; st.cx = st.px = st.sg = null; st.msg = null; st.erro = ''; }
     if (!st.dados && !st.loading && !st.erro) carregar();
   } };
 })();

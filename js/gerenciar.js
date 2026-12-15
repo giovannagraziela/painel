@@ -15,7 +15,7 @@
   const orcFmt = (v, it) => (MO() ? MO().fmt(Number(v || 0), moedaConta(it)) : brl(v));
   function orcAprox(v, it) {
     const m = MO(); if (!m || !(v > 0)) return '';
-    const mc = moedaConta(it), exib = m.cod(); if (mc === exib || !(m.taxa() > 0) || ['BRL', 'USD'].indexOf(mc) < 0) return '';
+    const mc = moedaConta(it), exib = m.cod(); if (mc === exib || !(m.taxa() > 0) || ['BRL', 'USD', 'EUR'].indexOf(mc) < 0 || !(m.taxaDe ? m.taxaDe(mc) > 0 || mc === 'BRL' : true)) return '';
     return ' ≈ ' + m.fmt(m.daConta(v, mc));
   }
   const espera = ms => new Promise(r => setTimeout(r, ms));

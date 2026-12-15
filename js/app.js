@@ -11,7 +11,7 @@
   const n0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
   const n2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const MO = window.MOEDA;
-  const money = v => v == null ? '—' : (MO ? MO.fmt(v) : brl.format(v).replace(/\u00a0/g, ' '));   // R$ ou US$ (seletor de moeda)
+  const money = v => v == null ? '—' : (MO ? MO.fmt(v) : brl.format(v).replace(/\u00a0/g, ' '));   // R$, US$ ou € (seletor de moeda)
   const moneyC = v => { // compacto p/ eixos
     if (MO) return MO.fmtCurto(v);
     const a = Math.abs(v); return a >= 1000 ? 'R$ ' + n2.format(v / 1000).replace(',00', '') + ' mil' : 'R$ ' + n0.format(v);
@@ -203,7 +203,7 @@
       foot += 'Atualizado em ' + S.data.gerado_em.replace(/^(\d{4})-(\d\d)-(\d\d) /, '$3/$2/$1 às ') + ' (' + (S.data.tz || 'America/Sao_Paulo') + ')';
       const ha = !demo && S.data.gasto_atualizado_em ? haTempo(S.data.gasto_atualizado_em) : '';
       if (ha) foot += ' · Gasto atualizado ' + ha;
-      if (!demo && MO && MO.cod() === 'USD') foot += ' · Valores em US$ (' + MO.rotulo() + ')';
+      if (!demo && MO && MO.cod() !== 'BRL') foot += ' · Valores em ' + MO.simb() + ' (' + MO.rotulo() + ')';
     }
     $('#foot').textContent = foot;
     // aviso no topo: dados salvos no aparelho enquanto atualiza / sem conexão
@@ -214,7 +214,7 @@
       : S.avisoRede ? (/^(O |Não |Já )/.test(S.avisoRede) ? 'ℹ️ ' + S.avisoRede : '📴 Não consegui atualizar agora (' + S.avisoRede.replace(/\.$/, '') + '). Mostrando os últimos dados salvos.') : '';
     sv.textContent = txtSalvo; sv.hidden = !txtSalvo;
     const ms = $('#moedaSeg');
-    if (ms) { ms.hidden = demo && !(MO && MO.taxa() > 0); ms.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.moeda === (MO ? MO.cod() : 'BRL')); b.disabled = b.dataset.moeda === 'USD' && !(MO && MO.taxa() > 0); b.title = b.dataset.moeda === 'USD' ? (MO ? MO.rotulo() : '') : 'Reais'; }); }
+    if (ms) { ms.hidden = demo && !(MO && MO.taxa() > 0); ms.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.moeda === (MO ? MO.cod() : 'BRL')); b.disabled = b.dataset.moeda !== 'BRL' && !(MO && MO.taxaDe(b.dataset.moeda) > 0); b.title = b.dataset.moeda !== 'BRL' ? (MO ? MO.rotulo(b.dataset.moeda) : '') : 'Reais'; }); }
     document.querySelectorAll('#presetSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === ui.preset));
     $('#customBox').hidden = ui.preset !== 'custom';
     const r = rng(); $('#dIni').value = ui.ini || r.ini; $('#dFim').value = ui.fim || r.fim;
